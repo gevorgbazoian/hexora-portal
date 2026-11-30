@@ -1,7 +1,14 @@
 import fs from "fs";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
-import { getLocalReceiptFilePath } from "@/lib/db/local-store";
+import {
+  getLocalReceiptFilePath,
+  getLocalReceiptMemoryBuffer,
+} from "@/lib/db/local-store";
+import {
+  getPostgresReceiptFile,
+  isPostgresConfigured,
+} from "@/lib/db/postgres";
 
 export const dynamic = "force-dynamic";
 
@@ -19,20 +26,45 @@ export async function GET(
   context: { params: Promise<{ filename: string }> }
 ) {
   const { filename } = await context.params;
-  const filePath = getLocalReceiptFilePath(filename);
-  if (!filePath) {
-    return NextResponse.json({ error: "Ֆայլը չի գտնվել։" }, { status: 404 });
+
+  if (isPostgresConfigured()) {
+    const pgFile = await getPostgresReceiptFile(filename);
+    if (pgFile) {
+      return new NextResponse(new Uint8Array(pgFile.buffer), {
+        status: 200,
+        headers: {
+          "Content-Type": pgFile.contentType,
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    }
   }
 
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.extname(filename).toLowerCase();
   const contentType = MIME_MAP[ext] || "application/octet-stream";
-  const fileBuffer = fs.readFileSync(filePath);
 
-  return new NextResponse(fileBuffer, {
-    status: 200,
-    headers: {
-      "Content-Type": contentType,
-      "Cache-Control": "private, max-age=3600",
-    },
-  });
+  const filePath = getLocalReceiptFilePath(filename);
+  if (filePath) {
+    const fileBuffer = fs.readFileSync(filePath);
+    return new NextResponse(fileBuffer, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  }
+
+  const memBuffer = getLocalReceiptMemoryBuffer(filename);
+  if (memBuffer) {
+    return new NextResponse(new Uint8Array(memBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  }
+
+  return NextResponse.json({ error: "Ֆայլը չի գտնվել։" }, { status: 404 });
 }

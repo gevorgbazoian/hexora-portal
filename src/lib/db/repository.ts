@@ -36,6 +36,15 @@ import {
 } from "@/lib/format";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase";
 import {
+  ensurePostgresReady,
+  isPostgresConfigured,
+  mapPgBooking,
+  mapPgEvent,
+  mapPgOrganizer,
+  mapPgSlot,
+  savePostgresReceiptFile,
+} from "./postgres";
+import {
   readLocalStore,
   saveLocalReceiptFile,
   writeLocalStore,
@@ -79,6 +88,37 @@ function computeEventAvailability(
 export async function listHomepageEvents(): Promise<EventWithAvailability[]> {
   // Գլխավոր էջում ցուցադրվում են ՄԻԱՅՆ հատուկ պատրաստված ցուցադրական օրինակները (is_demo = true):
   // Իրական անձնական տոները և իրական կազմակերպիչների միջոցառումները երբեք չեն երևում գլխավոր էջում։
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const eventsRes = await pool.query(
+      "select * from public.events where is_demo = true order by created_at desc"
+    );
+    const events = eventsRes.rows.map(mapPgEvent);
+    if (events.length === 0) return [];
+
+    const eventIds = events.map((e) => e.id);
+    const [slotsRes, bookingsRes] = await Promise.all([
+      pool.query("select * from public.slots where event_id = any($1::text[])", [
+        eventIds,
+      ]),
+      pool.query(
+        "select * from public.bookings_passes where event_id = any($1::text[])",
+        [eventIds]
+      ),
+    ]);
+
+    const slots = slotsRes.rows.map(mapPgSlot);
+    const bookings = bookingsRes.rows.map(mapPgBooking);
+
+    return events.map((event) =>
+      computeEventAvailability(
+        event,
+        slots.filter((s) => s.event_id === event.id),
+        bookings.filter((b) => b.event_id === event.id)
+      )
+    );
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: events, error } = await sb
@@ -127,6 +167,29 @@ export async function listHomepageEvents(): Promise<EventWithAvailability[]> {
 export async function getEventBySlug(
   slug: string
 ): Promise<EventWithAvailability | null> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const evRes = await pool.query(
+      "select * from public.events where slug = $1 limit 1",
+      [slug]
+    );
+    if (evRes.rows.length === 0) return null;
+    const event = mapPgEvent(evRes.rows[0]);
+
+    const [slotsRes, bookingsRes] = await Promise.all([
+      pool.query("select * from public.slots where event_id = $1", [event.id]),
+      pool.query("select * from public.bookings_passes where event_id = $1", [
+        event.id,
+      ]),
+    ]);
+
+    return computeEventAvailability(
+      event,
+      slotsRes.rows.map(mapPgSlot),
+      bookingsRes.rows.map(mapPgBooking)
+    );
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: event, error } = await sb
@@ -163,6 +226,41 @@ export async function getEventBySlug(
 export async function listAdminEvents(
   ownerId?: string | null
 ): Promise<EventWithAvailability[]> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const evRes = ownerId
+      ? await pool.query(
+          "select * from public.events where owner_id = $1 or is_demo = true order by created_at desc",
+          [ownerId]
+        )
+      : await pool.query("select * from public.events order by created_at desc");
+
+    const events = evRes.rows.map(mapPgEvent);
+    if (events.length === 0) return [];
+    const eventIds = events.map((e) => e.id);
+
+    const [slotsRes, bookingsRes] = await Promise.all([
+      pool.query("select * from public.slots where event_id = any($1::text[])", [
+        eventIds,
+      ]),
+      pool.query(
+        "select * from public.bookings_passes where event_id = any($1::text[])",
+        [eventIds]
+      ),
+    ]);
+
+    const slots = slotsRes.rows.map(mapPgSlot);
+    const bookings = bookingsRes.rows.map(mapPgBooking);
+
+    return events.map((event) =>
+      computeEventAvailability(
+        event,
+        slots.filter((s) => s.event_id === event.id),
+        bookings.filter((b) => b.event_id === event.id)
+      )
+    );
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     let query = sb
@@ -273,6 +371,61 @@ export async function createEvent(
   const slug = createCleanSlug(input.title);
   const manageToken = generateManageToken();
 
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+    const evRes = await pool.query(
+      `insert into public.events (
+        id, owner_id, organizer_id, manage_token, slug, mode, theme_preset,
+        title, description, event_date, location_name, map_url,
+        is_public, is_demo, total_capacity, table_capacity,
+        price_amd, service_fee_amd, payment_details, organizer_telegram,
+        schedule_items, created_at
+      ) values (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22
+      ) returning *`,
+      [
+        id,
+        input.owner_id || null,
+        input.organizer_id || null,
+        manageToken,
+        slug,
+        input.mode,
+        themePreset,
+        input.title.trim(),
+        (input.description || "").trim(),
+        new Date(input.event_date).toISOString(),
+        input.location_name.trim(),
+        (input.map_url || "").trim(),
+        isPublic,
+        false,
+        effectiveCapacity,
+        tableCapacity,
+        priceAmd,
+        serviceFeeAmd,
+        (input.payment_details || "").trim(),
+        (input.organizer_telegram || "").trim(),
+        JSON.stringify(input.schedule_items || []),
+        createdAt,
+      ]
+    );
+    const createdEvent = mapPgEvent(evRes.rows[0]);
+
+    const createdSlots: EventSlot[] = [];
+    for (const s of cleanSlots) {
+      const slotId = crypto.randomUUID();
+      const sRes = await pool.query(
+        `insert into public.slots (id, event_id, slot_label, capacity)
+         values ($1, $2, $3, $4) returning *`,
+        [slotId, createdEvent.id, s.slot_label, s.capacity]
+      );
+      createdSlots.push(mapPgSlot(sRes.rows[0]));
+    }
+
+    return computeEventAvailability(createdEvent, createdSlots, []);
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: created, error } = await sb
@@ -365,6 +518,12 @@ export async function createEvent(
 }
 
 export async function deleteEvent(eventId: string): Promise<void> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    await pool.query("delete from public.events where id = $1", [eventId]);
+    return;
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     await sb.from("events").delete().eq("id", eventId);
@@ -521,6 +680,57 @@ export async function createBooking(input: CreateBookingInput): Promise<{
     };
   });
 
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const insertedPasses: BookingPass[] = [];
+    for (const r of rowsToCreate) {
+      const passId = crypto.randomUUID();
+      const res = await pool.query(
+        `insert into public.bookings_passes (
+          id, event_id, slot_id, group_code, guest_index, group_size,
+          order_code, pass_code, guest_name, guest_contact, guests_count,
+          rsvp_status, wish_text, table_number, seat_number,
+          payment_status, receipt_url, locked_until, pass_status,
+          checked_in_at, created_at
+        ) values (
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21
+        ) returning *`,
+        [
+          passId,
+          r.event_id,
+          r.slot_id,
+          r.group_code,
+          r.guest_index,
+          r.group_size,
+          r.order_code,
+          r.pass_code,
+          r.guest_name,
+          r.guest_contact,
+          r.guests_count,
+          r.rsvp_status,
+          r.wish_text,
+          r.table_number,
+          r.seat_number,
+          r.payment_status,
+          r.receipt_url,
+          r.locked_until,
+          r.pass_status,
+          r.checked_in_at,
+          createdAt,
+        ]
+      );
+      insertedPasses.push(mapPgBooking(res.rows[0]));
+    }
+    const updatedEvent = (await getEventBySlug(input.event_slug)) || event;
+    return {
+      booking: insertedPasses[0],
+      passes: insertedPasses,
+      group_code: groupCode,
+      event: updatedEvent,
+      total_amount_amd: totalAmountAmd,
+    };
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: createdList, error } = await sb
@@ -572,6 +782,10 @@ export async function uploadReceiptFile(
 ): Promise<string> {
   const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
 
+  if (isPostgresConfigured()) {
+    return savePostgresReceiptFile(uniqueName, buffer, contentType);
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { error } = await sb.storage
@@ -605,6 +819,86 @@ export async function markBookingPaymentSubmitted(
 } | null> {
   // Երբ հյուրը սեղմում է «Վճարել եմ», թարմացնում ենք տվյալ պատվերի (group_code) ԲՈԼՈՐ անհատական անցագրերը միասին
   const extendedLock = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const existRes = await pool.query(
+      "select * from public.bookings_passes where id = $1 limit 1",
+      [bookingId]
+    );
+    if (existRes.rows.length === 0) return null;
+    const existing = mapPgBooking(existRes.rows[0]);
+
+    const evRes = await pool.query(
+      "select * from public.events where id = $1 limit 1",
+      [existing.event_id]
+    );
+    if (evRes.rows.length === 0) return null;
+    const event = mapPgEvent(evRes.rows[0]);
+
+    const groupCode = existing.group_code || existing.order_code;
+    const sibRes = await pool.query(
+      "select * from public.bookings_passes where event_id = $1 and group_code = $2",
+      [existing.event_id, groupCode]
+    );
+    const groupPasses =
+      sibRes.rows.length > 0 ? sibRes.rows.map(mapPgBooking) : [existing];
+    const groupSize = groupPasses.reduce((sum, b) => sum + b.guests_count, 0);
+
+    const isExpired =
+      existing.payment_status === "pending" &&
+      existing.locked_until &&
+      new Date(existing.locked_until).getTime() <= Date.now();
+
+    if (isExpired) {
+      const eventWithAvail = await getEventBySlug(event.slug);
+      const remaining = existing.slot_id
+        ? eventWithAvail?.slots.find((s) => s.id === existing.slot_id)
+            ?.remaining_count ?? 0
+        : eventWithAvail?.remaining_count ?? 0;
+
+      if (remaining < groupSize) {
+        throw new Error(
+          "Ցավոք, 15 րոպեանոց սառեցումն ավարտվել է, և այդ տեղերն արդեն զբաղված են։ Խնդրում ենք նորից ընտրել ազատ տեղ։"
+        );
+      }
+    }
+
+    const idsToUpdate = groupPasses.map((p) => p.id);
+    const updRes = await pool.query(
+      `update public.bookings_passes
+       set receipt_url = coalesce($1, receipt_url),
+           locked_until = $2,
+           payment_status = 'pending'
+       where id = any($3::text[])
+       returning *`,
+      [receiptUrl, extendedLock, idsToUpdate]
+    );
+    const updatedList = updRes.rows.map(mapPgBooking);
+    const primary =
+      updatedList.find((p) => p.id === bookingId) || updatedList[0];
+
+    const slotRes = primary.slot_id
+      ? await pool.query("select * from public.slots where id = $1 limit 1", [
+          primary.slot_id,
+        ])
+      : null;
+    const slotLabel = slotRes?.rows[0]
+      ? mapPgSlot(slotRes.rows[0]).slot_label
+      : null;
+
+    const totalAmountAmd =
+      event.price_amd * groupSize + (event.service_fee_amd || 0);
+
+    return {
+      booking: primary,
+      event,
+      slotLabel,
+      groupSize,
+      groupCode,
+      totalAmountAmd,
+    };
+  }
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
@@ -761,6 +1055,15 @@ export async function markBookingPaymentSubmitted(
 }
 
 export async function deleteBooking(bookingId: string): Promise<boolean> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const res = await pool.query(
+      "delete from public.bookings_passes where id = $1",
+      [bookingId]
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { error } = await sb
@@ -809,6 +1112,62 @@ export async function getPublicPassByCode(
   passCode: string
 ): Promise<PublicPassView | null> {
   const normalized = passCode.trim().toUpperCase();
+
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const bkRes = await pool.query(
+      "select * from public.bookings_passes where upper(pass_code) = $1 limit 1",
+      [normalized]
+    );
+    if (bkRes.rows.length === 0) return null;
+    const booking = mapPgBooking(bkRes.rows[0]);
+
+    const groupCode = booking.group_code || booking.order_code;
+    const [evRes, slotRes, sibRes] = await Promise.all([
+      pool.query("select * from public.events where id = $1 limit 1", [
+        booking.event_id,
+      ]),
+      booking.slot_id
+        ? pool.query("select * from public.slots where id = $1 limit 1", [
+            booking.slot_id,
+          ])
+        : Promise.resolve({ rows: [] }),
+      pool.query(
+        "select * from public.bookings_passes where event_id = $1 and group_code = $2 order by guest_index asc",
+        [booking.event_id, groupCode]
+      ),
+    ]);
+
+    if (evRes.rows.length === 0) return null;
+    const event = mapPgEvent(evRes.rows[0]);
+    const slotLabel = slotRes.rows[0]
+      ? mapPgSlot(slotRes.rows[0]).slot_label
+      : null;
+    const siblingList =
+      sibRes.rows.length > 0 ? sibRes.rows.map(mapPgBooking) : [booking];
+
+    const primaryItem = mapBookingToPublicPassItem(booking, slotLabel);
+    const siblingItems = siblingList.map((b) =>
+      mapBookingToPublicPassItem(b, slotLabel)
+    );
+
+    return {
+      ...primaryItem,
+      sibling_passes: siblingItems,
+      event: {
+        id: event.id,
+        slug: event.slug,
+        mode: event.mode,
+        theme_preset: event.theme_preset,
+        title: event.title,
+        event_date: event.event_date,
+        location_name: event.location_name,
+        map_url: event.map_url,
+        price_amd: event.price_amd,
+        service_fee_amd: event.service_fee_amd,
+      },
+    };
+  }
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
@@ -916,6 +1275,45 @@ export async function getPublicPassByCode(
 export async function listAdminBookings(
   eventId?: string
 ): Promise<AdminBookingView[]> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const [bkRes, evRes, slRes] = await Promise.all([
+      eventId
+        ? pool.query(
+            "select * from public.bookings_passes where event_id = $1 order by created_at desc",
+            [eventId]
+          )
+        : pool.query(
+            "select * from public.bookings_passes order by created_at desc"
+          ),
+      pool.query("select * from public.events"),
+      pool.query("select * from public.slots"),
+    ]);
+
+    const eventMap = new Map(
+      evRes.rows.map(mapPgEvent).map((e) => [e.id, e])
+    );
+    const slotMap = new Map(slRes.rows.map(mapPgSlot).map((s) => [s.id, s]));
+
+    return bkRes.rows.map(mapPgBooking).map((b) => {
+      const ev = eventMap.get(b.event_id);
+      const sl = b.slot_id ? slotMap.get(b.slot_id) : null;
+      const totalAmount = ev
+        ? ev.price_amd > 0
+          ? ev.price_amd * b.guests_count + (ev.service_fee_amd || 0)
+          : 0
+        : 0;
+      return {
+        ...b,
+        event_title: ev?.title || "Անհայտ միջոցառում",
+        event_mode: ev?.mode || "invitation",
+        event_slug: ev?.slug || "",
+        slot_label: sl?.slot_label || null,
+        total_amount_amd: totalAmount,
+      };
+    });
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     let query = sb
@@ -1089,6 +1487,81 @@ export async function updateBookingDecisionOrTable(
     paymentUpdate.locked_until = null;
   }
 
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const existRes = await pool.query(
+      "select * from public.bookings_passes where id = $1 limit 1",
+      [bookingId]
+    );
+    if (existRes.rows.length === 0) return null;
+    const existingBooking = mapPgBooking(existRes.rows[0]);
+
+    const effectiveTable =
+      seatUpdate.table_number !== undefined
+        ? seatUpdate.table_number
+        : existingBooking.table_number;
+    const effectiveSeat =
+      seatUpdate.seat_number !== undefined
+        ? seatUpdate.seat_number
+        : effectiveTable
+        ? existingBooking.seat_number || null
+        : null;
+
+    if (seatUpdate.table_number !== undefined && !effectiveTable) {
+      seatUpdate.seat_number = null;
+    }
+
+    if (effectiveTable && effectiveSeat) {
+      const conflictRes = await pool.query(
+        `select * from public.bookings_passes
+         where event_id = $1 and table_number = $2 and seat_number = $3 and id <> $4`,
+        [existingBooking.event_id, effectiveTable, effectiveSeat, bookingId]
+      );
+      const conflict = conflictRes.rows
+        .map(mapPgBooking)
+        .find((row) => isBookingSeatActive(row));
+      if (conflict) {
+        throw new SeatConflictError(
+          `«${effectiveTable}, Աթոռ № ${effectiveSeat}» տեղն արդեն զբաղված է (${conflict.guest_name})։ Խնդրում ենք ընտրել այլ աթոռ։`
+        );
+      }
+    }
+
+    if (Object.keys(paymentUpdate).length > 0) {
+      const groupCode = existingBooking.group_code || existingBooking.order_code;
+      if (payload.action === "approve") {
+        await pool.query(
+          `update public.bookings_passes
+           set payment_status = 'paid', pass_status = 'active'
+           where event_id = $1 and group_code = $2`,
+          [existingBooking.event_id, groupCode]
+        );
+      } else if (payload.action === "reject") {
+        await pool.query(
+          `update public.bookings_passes
+           set payment_status = 'rejected', pass_status = 'pending', locked_until = null
+           where event_id = $1 and group_code = $2`,
+          [existingBooking.event_id, groupCode]
+        );
+      }
+    }
+
+    if (Object.keys(seatUpdate).length > 0) {
+      await pool.query(
+        `update public.bookings_passes
+         set table_number = $1, seat_number = $2
+         where id = $3`,
+        [effectiveTable ?? null, effectiveSeat ?? null, bookingId]
+      );
+    }
+
+    const freshRes = await pool.query(
+      "select * from public.bookings_passes where id = $1 limit 1",
+      [bookingId]
+    );
+    return freshRes.rows[0] ? mapPgBooking(freshRes.rows[0]) : null;
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: existing } = await sb
@@ -1255,6 +1728,106 @@ export async function verifyAndCheckInPass(
     return {
       status: "not_found",
       message: "Անցագրի կոդը դատարկ է։",
+    };
+  }
+
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const bkRes = await pool.query(
+      `select * from public.bookings_passes
+       where upper(pass_code) = $1 or upper(order_code) = $1
+       limit 1`,
+      [code]
+    );
+    if (bkRes.rows.length === 0) {
+      return {
+        status: "not_found",
+        message: "Անցագիրը չի գտնվել համակարգում։",
+      };
+    }
+
+    const booking = mapPgBooking(bkRes.rows[0]);
+    if (allowedEventIds && !allowedEventIds.includes(booking.event_id)) {
+      return {
+        status: "rejected",
+        message: "Այս անցագիրը այլ միջոցառման է պատկանում",
+      };
+    }
+
+    const [evRes, slotRes] = await Promise.all([
+      pool.query("select * from public.events where id = $1 limit 1", [
+        booking.event_id,
+      ]),
+      booking.slot_id
+        ? pool.query("select * from public.slots where id = $1 limit 1", [
+            booking.slot_id,
+          ])
+        : Promise.resolve({ rows: [] }),
+    ]);
+    const event = evRes.rows[0] ? mapPgEvent(evRes.rows[0]) : null;
+    const slotLabel = slotRes.rows[0]
+      ? mapPgSlot(slotRes.rows[0]).slot_label
+      : null;
+
+    if (booking.pass_status === "used") {
+      return {
+        status: "already_used",
+        message: "Այս անցագիրն արդեն օգտագործված է",
+        guest_name: booking.guest_name,
+        guests_count: booking.guests_count,
+        table_number: booking.table_number,
+        seat_number: booking.seat_number || null,
+        event_title: event?.title,
+        slot_label: slotLabel,
+        order_code: booking.order_code,
+        checked_in_at: booking.checked_in_at,
+      };
+    }
+
+    if (
+      booking.payment_status === "rejected" ||
+      booking.rsvp_status === "declined"
+    ) {
+      return {
+        status: "rejected",
+        message: "Անցագիրը մերժված կամ չեղարկված է",
+        guest_name: booking.guest_name,
+        event_title: event?.title,
+        order_code: booking.order_code,
+      };
+    }
+
+    if (booking.pass_status !== "active" || booking.payment_status === "pending") {
+      return {
+        status: "pending",
+        message: "Վճարումը դեռ հաստատված չէ",
+        guest_name: booking.guest_name,
+        event_title: event?.title,
+        order_code: booking.order_code,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    await pool.query(
+      "update public.bookings_passes set pass_status = 'used', checked_in_at = $1 where id = $2",
+      [nowIso, booking.id]
+    );
+
+    return {
+      status: "valid",
+      message: buildCheckInWelcomeMessage(
+        booking.guest_name,
+        booking.table_number,
+        booking.seat_number
+      ),
+      guest_name: booking.guest_name,
+      guests_count: booking.guests_count,
+      table_number: booking.table_number,
+      seat_number: booking.seat_number || null,
+      event_title: event?.title,
+      slot_label: slotLabel,
+      order_code: booking.order_code,
+      checked_in_at: nowIso,
     };
   }
 
@@ -1477,6 +2050,29 @@ export async function registerOrganizer(input: {
 
   const passwordHash = hashOrganizerPassword(input.password);
 
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const existRes = await pool.query(
+      "select id from public.organizers where contact = $1 limit 1",
+      [normalizedContact]
+    );
+    if (existRes.rows.length > 0) {
+      throw new Error(
+        "Այս հեռախոսահամարով կամ էլ․ փոստով կազմակերպիչ արդեն գրանցված է։ Փորձեք մուտք գործել։"
+      );
+    }
+
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+    const insRes = await pool.query(
+      `insert into public.organizers (id, name, contact, branch_track, password_hash, created_at)
+       values ($1, $2, $3, $4, $5, $6)
+       returning *`,
+      [id, cleanName, normalizedContact, input.branch_track, passwordHash, createdAt]
+    );
+    return toPublicOrganizer(mapPgOrganizer(insRes.rows[0]));
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: existing } = await sb
@@ -1539,6 +2135,18 @@ export async function authenticateOrganizer(input: {
   const normalizedContact = normalizeOrganizerContact(input.contact);
   if (!normalizedContact || !input.password) return null;
 
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const res = await pool.query(
+      "select * from public.organizers where contact = $1 limit 1",
+      [normalizedContact]
+    );
+    if (res.rows.length === 0) return null;
+    const org = mapPgOrganizer(res.rows[0]);
+    if (!verifyOrganizerPassword(input.password, org.password_hash)) return null;
+    return toPublicOrganizer(org);
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: org } = await sb
@@ -1564,6 +2172,15 @@ export async function authenticateOrganizer(input: {
 export async function getOrganizerById(
   organizerId: string
 ): Promise<PublicOrganizer | null> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const res = await pool.query(
+      "select * from public.organizers where id = $1 limit 1",
+      [organizerId]
+    );
+    return res.rows[0] ? toPublicOrganizer(mapPgOrganizer(res.rows[0])) : null;
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: org } = await sb
@@ -1582,6 +2199,37 @@ export async function getOrganizerById(
 export async function listOrganizerEvents(
   organizerId: string
 ): Promise<EventWithAvailability[]> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const evRes = await pool.query(
+      "select * from public.events where organizer_id = $1 order by created_at desc",
+      [organizerId]
+    );
+    const events = evRes.rows.map(mapPgEvent);
+    if (events.length === 0) return [];
+    const eventIds = events.map((e) => e.id);
+
+    const [slotsRes, bookingsRes] = await Promise.all([
+      pool.query("select * from public.slots where event_id = any($1::text[])", [
+        eventIds,
+      ]),
+      pool.query(
+        "select * from public.bookings_passes where event_id = any($1::text[])",
+        [eventIds]
+      ),
+    ]);
+    const slots = slotsRes.rows.map(mapPgSlot);
+    const bookings = bookingsRes.rows.map(mapPgBooking);
+
+    return events.map((event) =>
+      computeEventAvailability(
+        event,
+        slots.filter((s) => s.event_id === event.id),
+        bookings.filter((b) => b.event_id === event.id)
+      )
+    );
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data: events } = await sb
@@ -1644,6 +2292,47 @@ export async function getEventWorkspaceByManageToken(token: string): Promise<{
 } | null> {
   const cleanToken = token.trim();
   if (!cleanToken) return null;
+
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const evRes = await pool.query(
+      "select * from public.events where manage_token = $1 limit 1",
+      [cleanToken]
+    );
+    if (evRes.rows.length === 0) return null;
+    const ev = mapPgEvent(evRes.rows[0]);
+
+    const [slotsRes, bookingsRes] = await Promise.all([
+      pool.query("select * from public.slots where event_id = $1", [ev.id]),
+      pool.query(
+        "select * from public.bookings_passes where event_id = $1 order by created_at desc",
+        [ev.id]
+      ),
+    ]);
+
+    const typedSlots = slotsRes.rows.map(mapPgSlot);
+    const typedBookings = bookingsRes.rows.map(mapPgBooking);
+    const slotMap = new Map(typedSlots.map((s) => [s.id, s]));
+
+    const eventWithAvail = computeEventAvailability(
+      ev,
+      typedSlots,
+      typedBookings
+    );
+    const viewBookings: AdminBookingView[] = typedBookings.map((b) => ({
+      ...b,
+      event_title: ev.title,
+      event_mode: ev.mode,
+      event_slug: ev.slug,
+      slot_label: b.slot_id ? slotMap.get(b.slot_id)?.slot_label || null : null,
+      total_amount_amd:
+        ev.price_amd > 0
+          ? ev.price_amd * b.guests_count + (ev.service_fee_amd || 0)
+          : 0,
+    }));
+
+    return { event: eventWithAvail, bookings: viewBookings };
+  }
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
@@ -1746,6 +2435,35 @@ export async function updateEventSettings(
 
   if (Object.keys(cleanUpdates).length === 0) return true;
 
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    let i = 1;
+    if (cleanUpdates.table_capacity !== undefined) {
+      sets.push(`table_capacity = $${i++}`);
+      values.push(cleanUpdates.table_capacity);
+    }
+    if (cleanUpdates.theme_preset !== undefined) {
+      sets.push(`theme_preset = $${i++}`);
+      values.push(cleanUpdates.theme_preset);
+    }
+    if (cleanUpdates.payment_details !== undefined) {
+      sets.push(`payment_details = $${i++}`);
+      values.push(cleanUpdates.payment_details);
+    }
+    if (cleanUpdates.organizer_telegram !== undefined) {
+      sets.push(`organizer_telegram = $${i++}`);
+      values.push(cleanUpdates.organizer_telegram);
+    }
+    values.push(eventId);
+    const res = await pool.query(
+      `update public.events set ${sets.join(", ")} where id = $${i}`,
+      values
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { error } = await sb
@@ -1786,6 +2504,30 @@ export async function updateOrganizerProfile(
     cleanUpdates.telegram_target = updates.telegram_target.trim();
   }
 
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    let i = 1;
+    if (cleanUpdates.default_payment_details !== undefined) {
+      sets.push(`default_payment_details = $${i++}`);
+      values.push(cleanUpdates.default_payment_details);
+    }
+    if (cleanUpdates.telegram_target !== undefined) {
+      sets.push(`telegram_target = $${i++}`);
+      values.push(cleanUpdates.telegram_target);
+    }
+    if (sets.length === 0) {
+      return getOrganizerById(organizerId);
+    }
+    values.push(organizerId);
+    const res = await pool.query(
+      `update public.organizers set ${sets.join(", ")} where id = $${i} returning *`,
+      values
+    );
+    return res.rows[0] ? toPublicOrganizer(mapPgOrganizer(res.rows[0])) : null;
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data, error } = await sb
@@ -1824,6 +2566,15 @@ export async function resolveOrganizerTelegramTarget(
 export async function getEventOrganizerId(
   eventId: string
 ): Promise<string | null> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const res = await pool.query<{ organizer_id: string | null }>(
+      "select organizer_id from public.events where id = $1 limit 1",
+      [eventId]
+    );
+    return res.rows[0]?.organizer_id || null;
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data } = await sb
@@ -1841,6 +2592,15 @@ export async function getEventOrganizerId(
 export async function getBookingEventId(
   bookingId: string
 ): Promise<string | null> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const res = await pool.query<{ event_id: string }>(
+      "select event_id from public.bookings_passes where id = $1 limit 1",
+      [bookingId]
+    );
+    return res.rows[0]?.event_id || null;
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { data } = await sb

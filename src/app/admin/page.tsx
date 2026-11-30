@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { listAdminBookings, listAdminEvents } from "@/lib/db/repository";
 import { isAdminServerAuthenticated } from "@/lib/admin-auth";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import { isPostgresConfigured } from "@/lib/db/postgres";
 import { isTelegramConfigured } from "@/lib/telegram";
 import { AdminDashboardClient } from "@/components/AdminDashboardClient";
 
@@ -27,7 +28,7 @@ export default async function AdminPage() {
         initialAuthenticated={authenticated}
         initialEvents={events}
         initialBookings={bookings}
-        supabaseEnabled={isSupabaseConfigured()}
+        supabaseEnabled={isPostgresConfigured() || isSupabaseConfigured()}
         telegramEnabled={isTelegramConfigured()}
       />
     </Suspense>
