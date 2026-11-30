@@ -1,0 +1,1502 @@
+"use client";
+
+import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  Calendar,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Eye,
+  FileImage,
+  Globe,
+  KeyRound,
+  Lock,
+  LogOut,
+  MapPin,
+  Plus,
+  QrCode,
+  RefreshCw,
+  ScanLine,
+  ShieldCheck,
+  Sparkles,
+  Ticket,
+  Trash2,
+  Users,
+  X,
+  XCircle,
+} from "lucide-react";
+import { BrandMark } from "@/components/BrandMark";
+import { QrScannerPanel } from "@/components/QrScannerPanel";
+import { HexoraSignatureBar } from "@/components/SiteFooter";
+import {
+  AdminBookingView,
+  EventMode,
+  EventThemePreset,
+  EventWithAvailability,
+  ScheduleItem,
+} from "@/types/portal";
+import { EVENT_THEME_LIST } from "@/lib/themes";
+import {
+  formatAmd,
+  formatArmenianDate,
+  formatArmenianTime,
+} from "@/lib/format";
+
+type AdminTab = "events" | "guests" | "scanner";
+
+interface SlotDraft {
+  slot_label: string;
+  capacity: number;
+}
+
+function parseCreateMode(param: string | null): EventMode | null {
+  if (!param) return null;
+  if (param === "invitation") return "invitation";
+  if (param === "event" || param === "slot" || param === "ticket_slot") {
+    return "ticket_slot";
+  }
+  return null;
+}
+
+export function AdminDashboardClient({
+  initialAuthenticated,
+  initialEvents,
+  initialBookings,
+  supabaseEnabled,
+  telegramEnabled,
+}: {
+  initialAuthenticated: boolean;
+  initialEvents: EventWithAvailability[];
+  initialBookings: AdminBookingView[];
+  supabaseEnabled: boolean;
+  telegramEnabled: boolean;
+}) {
+  const searchParams = useSearchParams();
+  const initialCreateMode = parseCreateMode(searchParams.get("create"));
+
+  // Պաշտպանված մուտքի վիճակ (PIN կամ գաղտնաբառ՝ .env-ից)
+  const [authenticated, setAuthenticated] = useState(initialAuthenticated);
+  const [passcodeInput, setPasscodeInput] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  // Հիմնական վահանակի վիճակներ
+  const [activeTab, setActiveTab] = useState<AdminTab>("events");
+  const [events, setEvents] = useState<EventWithAvailability[]>(initialEvents);
+  const [bookings, setBookings] = useState<AdminBookingView[]>(initialBookings);
+  const [selectedEventFilter, setSelectedEventFilter] = useState<string>("all");
+  const [refreshing, setRefreshing] = useState(false);
+  const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
+  const [copiedManageId, setCopiedManageId] = useState<string | null>(null);
+  const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
+
+  // Սեղանի համարի խմբագրման քարտեզ
+  const [tableDrafts, setTableDrafts] = useState<Record<string, string>>({});
+  const [savingBookingId, setSavingBookingId] = useState<string | null>(null);
+
+  // Նոր իրադարձության ստեղծման ձևաթուղթ
+  const [showCreateForm, setShowCreateForm] = useState<boolean>(
+    Boolean(initialCreateMode)
+  );
+  const [newMode, setNewMode] = useState<EventMode>(
+    initialCreateMode ?? "invitation"
+  );
+  const [themePreset, setThemePreset] = useState<EventThemePreset>(
+    "classic_aristocratic"
+  );
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [eventDate, setEventDate] = useState(() => {
+    const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    d.setHours(18, 0, 0, 0);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  });
+  const [locationName, setLocationName] = useState("");
+  const [mapUrl, setMapUrl] = useState("");
+  const [isPublic, setIsPublic] = useState(false);
+  const [totalCapacity, setTotalCapacity] = useState(80);
+  const [priceAmd, setPriceAmd] = useState(0);
+  const [serviceFeeAmd, setServiceFeeAmd] = useState(0);
+  const [paymentDetails, setPaymentDetails] = useState("");
+  const [scheduleDrafts, setScheduleDrafts] = useState<ScheduleItem[]>([
+    { time: "14:30", title: "Եկեղեցի", location: "" },
+    { time: "17:30", title: "Սրահ", location: "" },
+  ]);
+  const [slotDrafts, setSlotDrafts] = useState<SlotDraft[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const refreshAll = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const [evRes, bkRes] = await Promise.all([
+        fetch("/api/events?scope=admin", { cache: "no-store" }),
+        fetch("/api/bookings", { cache: "no-store" }),
+      ]);
+      if (evRes.status === 401 || bkRes.status === 401) {
+        setAuthenticated(false);
+        setEvents([]);
+        setBookings([]);
+        return;
+      }
+      if (evRes.ok) {
+        const evData = await evRes.json();
+        if (evData.events) setEvents(evData.events);
+      }
+      if (bkRes.ok) {
+        const bkData = await bkRes.json();
+        if (bkData.bookings) setBookings(bkData.bookings);
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  async function handleUnlockSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthLoading(true);
+
+    try {
+      const res = await fetch("/api/admin/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passcode: passcodeInput }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || "Սխալ մուտքի կոդ կամ գաղտնաբառ։");
+        setAuthLoading(false);
+        return;
+      }
+
+      setPasscodeInput("");
+      setAuthenticated(true);
+      await refreshAll();
+    } catch {
+      setAuthError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleSignOut() {
+    await fetch("/api/admin/auth", { method: "DELETE" });
+    setAuthenticated(false);
+    setEvents([]);
+    setBookings([]);
+  }
+
+  async function handleCopyEventLink(event: EventWithAvailability) {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const url = `${origin}/e/${event.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedEventId(event.id);
+      setTimeout(() => setCopiedEventId(null), 2500);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleCopyManageLink(event: EventWithAvailability) {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const url = `${origin}/manage/${event.manage_token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedManageId(event.id);
+      setTimeout(() => setCopiedManageId(null), 2500);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleCreateEvent(e: React.FormEvent) {
+    e.preventDefault();
+    setCreateError(null);
+
+    if (!title.trim() || !locationName.trim() || !eventDate) {
+      setCreateError("Խնդրում ենք լրացնել անվանումը, ամսաթիվը և վայրը։");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      const cleanSchedule =
+        newMode === "invitation"
+          ? scheduleDrafts.filter((s) => s.title.trim() && s.location.trim())
+          : [];
+
+      const cleanSlots =
+        newMode === "ticket_slot"
+          ? slotDrafts.filter((s) => s.slot_label.trim() && s.capacity > 0)
+          : [];
+
+      const res = await fetch("/api/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: newMode,
+          theme_preset: themePreset,
+          title: title.trim(),
+          description: description.trim(),
+          event_date: new Date(eventDate).toISOString(),
+          location_name: locationName.trim(),
+          map_url: mapUrl.trim(),
+          is_public: newMode === "invitation" ? false : isPublic,
+          total_capacity: Number(totalCapacity) || 80,
+          price_amd: newMode === "invitation" ? 0 : Number(priceAmd) || 0,
+          service_fee_amd:
+            newMode === "invitation" ? 0 : Number(serviceFeeAmd) || 0,
+          payment_details: newMode === "invitation" ? "" : paymentDetails.trim(),
+          schedule_items: cleanSchedule,
+          slots: cleanSlots,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (!res.ok) {
+        setCreateError(data.error || "Չհաջողվեց ստեղծել։");
+        setCreating(false);
+        return;
+      }
+
+      setTitle("");
+      setDescription("");
+      setLocationName("");
+      setMapUrl("");
+      setPaymentDetails("");
+      setPriceAmd(0);
+      setServiceFeeAmd(0);
+      setSlotDrafts([]);
+      setShowCreateForm(false);
+      await refreshAll();
+    } catch {
+      setCreateError("Կապի խնդիր։ Փորձեք կրկին։");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleDeleteEvent(eventId: string) {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("Վստա՞հ եք, որ ցանկանում եք հեռացնել այս իրադարձությունը։")
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/events/${eventId}`, { method: "DELETE" });
+    if (res.status === 401) {
+      setAuthenticated(false);
+      return;
+    }
+    await refreshAll();
+  }
+
+  async function handlePaymentDecision(
+    bookingId: string,
+    action: "approve" | "reject"
+  ) {
+    setSavingBookingId(bookingId);
+    try {
+      const res = await fetch(`/api/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (res.ok) {
+        await refreshAll();
+      }
+    } finally {
+      setSavingBookingId(null);
+    }
+  }
+
+  async function handleSaveTable(bookingId: string, value: string) {
+    setSavingBookingId(bookingId);
+    try {
+      const res = await fetch(`/api/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ table_number: value }),
+      });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (res.ok) {
+        await refreshAll();
+      }
+    } finally {
+      setSavingBookingId(null);
+    }
+  }
+
+  async function handleDeleteBooking(bookingId: string) {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("Հեռացնե՞լ այս հայտը հյուրերի ցանկից։")
+    ) {
+      return;
+    }
+    setSavingBookingId(bookingId);
+    try {
+      const res = await fetch(`/api/bookings/${bookingId}`, {
+        method: "DELETE",
+      });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (res.ok) {
+        await refreshAll();
+      }
+    } finally {
+      setSavingBookingId(null);
+    }
+  }
+
+  const filteredBookings = useMemo(() => {
+    if (selectedEventFilter === "all") return bookings;
+    return bookings.filter((b) => b.event_id === selectedEventFilter);
+  }, [bookings, selectedEventFilter]);
+
+  const stats = useMemo(() => {
+    const attending = filteredBookings.filter(
+      (b) => b.rsvp_status === "attending" && b.payment_status !== "rejected"
+    );
+    const confirmedGuests = attending
+      .filter((b) => b.payment_status === "free" || b.payment_status === "paid")
+      .reduce((sum, b) => sum + b.guests_count, 0);
+    const pendingPayments = filteredBookings.filter((b) => {
+      if (b.payment_status !== "pending") return false;
+      if (!b.locked_until) return true;
+      return new Date(b.locked_until).getTime() > Date.now();
+    }).length;
+    const checkedInGuests = filteredBookings
+      .filter((b) => b.pass_status === "used")
+      .reduce((sum, b) => sum + b.guests_count, 0);
+    const remainingSeats =
+      selectedEventFilter === "all"
+        ? events.reduce((sum, e) => sum + e.remaining_count, 0)
+        : events.find((e) => e.id === selectedEventFilter)?.remaining_count ?? 0;
+
+    return {
+      confirmedGuests,
+      pendingPayments,
+      checkedInGuests,
+      remainingSeats,
+    };
+  }, [filteredBookings, events, selectedEventFilter]);
+
+  // ԿԱԶՄԱԿԵՐՊՉԻ ՊԱՇՏՊԱՆՎԱԾ ՄՈՒՏՔ (Փակ է կողմնակի այցելուների համար)
+  if (!authenticated) {
+    return (
+      <div className="min-h-screen bg-[#08090D] px-4 py-12 flex flex-col items-center justify-center">
+        <BrandMark />
+        <div className="mt-8 w-full max-w-md rounded-3xl border border-[#E89B54]/35 bg-[#121622] p-7 sm:p-8 shadow-2xl animate-fade-up">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#E89B54]/45 bg-[#E89B54]/15 text-[#E89B54]">
+            <KeyRound className="h-7 w-7" />
+          </div>
+
+          <h1 className="font-serif-armenian mt-5 text-[28px] font-bold text-white">
+            Կազմակերպչի մուտք
+          </h1>
+          <p className="mt-2 text-[17px] text-slate-300">
+            Այս բաժինը պաշտպանված է։ Մուտքագրեք կազմակերպչի գաղտնաբառը կամ PIN
+            կոդը՝ հյուրերի ցանկը, վճարումները և QR սկաները բացելու համար։
+          </p>
+
+          <form onSubmit={handleUnlockSubmit} className="mt-6 space-y-4">
+            <div>
+              <label
+                htmlFor="admin-passcode"
+                className="block text-[16px] font-semibold text-slate-200"
+              >
+                Մուտքի կոդ կամ գաղտնաբառ
+              </label>
+              <input
+                id="admin-passcode"
+                type="password"
+                required
+                autoFocus
+                autoComplete="current-password"
+                value={passcodeInput}
+                onChange={(e) => setPasscodeInput(e.target.value)}
+                placeholder="Մուտքագրեք կազմակերպչի կոդը"
+                className="mt-2 min-h-[56px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[20px] tracking-widest text-white placeholder:tracking-normal placeholder:text-[17px] placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+              />
+            </div>
+
+            {authError && (
+              <div className="rounded-2xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-[16px] font-medium text-[#FCA5A5]">
+                {authError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="btn-brand flex w-full items-center justify-center gap-2 cursor-pointer"
+            >
+              <Lock className="h-5 w-5" />
+              <span>{authLoading ? "Ստուգվում է..." : "Բացել վահանակը"}</span>
+            </button>
+          </form>
+
+          <div className="mt-6 border-t border-white/10 pt-4 text-center">
+            <Link
+              href="/"
+              className="text-[16px] font-medium text-slate-400 transition hover:text-white"
+            >
+              ← Վերադառնալ գլխավոր էջ
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#08090D] text-[#F5F2EB] pb-16">
+      {/* Կտրոնի նախադիտման պատուհան */}
+      {receiptModalUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setReceiptModalUrl(null)}
+        >
+          <div
+            className="relative max-h-[90vh] w-full max-w-xl overflow-auto rounded-3xl border border-white/15 bg-[#121622] p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-[20px] font-bold text-white">
+                Վճարման կտրոն
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReceiptModalUrl(null)}
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+              >
+                <X className="h-6 w-6" />
+              </button>
+            </div>
+            {receiptModalUrl.toLowerCase().endsWith(".pdf") ? (
+              <a
+                href={receiptModalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-brand flex w-full items-center justify-center"
+              >
+                Բացել փաստաթուղթը նոր պատուհանում
+              </a>
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={receiptModalUrl}
+                alt="Վճարման կտրոն"
+                className="max-h-[70vh] w-full rounded-2xl object-contain bg-black/40"
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Վերին գոտի */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0B0D13]/92 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <BrandMark />
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={refreshAll}
+              disabled={refreshing}
+              className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E89B54] cursor-pointer"
+              title="Թարմացնել տվյալները"
+            >
+              <RefreshCw
+                className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`}
+              />
+            </button>
+            <Link
+              href="/"
+              className="hidden sm:inline-flex min-h-[48px] items-center rounded-xl border border-white/15 bg-[#121622] px-4 text-[16px] font-medium text-slate-200 hover:border-[#E89B54]"
+            >
+              Գլխավոր էջ
+            </Link>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-white/15 bg-[#121622] px-4 text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
+              title="Փակել վահանակը և դուրս գալ"
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="hidden sm:inline">Ելք</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8">
+        {/* Վահանակի վերնագիր և կապի կարգավիճակ */}
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="font-serif-armenian text-[28px] font-bold text-white sm:text-[34px]">
+              Կազմակերպչի վահանակ
+            </h1>
+            <p className="mt-1 text-[17px] text-slate-300">
+              Ստեղծեք հրավիրատոմսեր, նշանակեք սեղաններ, հաստատեք վճարումները և
+              ստուգեք մուտքի QR անցագրերը։
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${
+                supabaseEnabled
+                  ? "bg-[#10B981]/15 text-[#34D399]"
+                  : "bg-white/10 text-slate-300"
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              {supabaseEnabled ? "Ամպային բազա՝ միացված" : "Տեղային պահոց"}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${
+                telegramEnabled
+                  ? "bg-[#10B981]/15 text-[#34D399]"
+                  : "bg-white/10 text-slate-300"
+              }`}
+            >
+              {telegramEnabled
+                ? "Telegram ծանուցումներ՝ միացված"
+                : "Telegram՝ կարգավորված չէ"}
+            </span>
+          </div>
+        </div>
+
+        {/* 3 Հիմնական ներդիրներ */}
+        <div className="mb-7 grid grid-cols-1 gap-2.5 rounded-2xl border border-[#DBA354]/20 bg-[#10131C]/90 p-2 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab("events")}
+            className={`flex min-h-[54px] items-center justify-center gap-2.5 rounded-xl px-4 text-[17px] font-bold transition-all duration-200 cursor-pointer ${
+              activeTab === "events"
+                ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+            }`}
+          >
+            <Calendar className="h-5 w-5" />
+            <span>Իմ իրադարձությունները</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("guests")}
+            className={`flex min-h-[54px] items-center justify-center gap-2.5 rounded-xl px-4 text-[17px] font-bold transition-all duration-200 cursor-pointer ${
+              activeTab === "guests"
+                ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+            }`}
+          >
+            <Users className="h-5 w-5" />
+            <span>Հյուրեր և Սեղաններ</span>
+            {stats.pendingPayments > 0 && (
+              <span className="rounded-full bg-[#090A0E]/85 px-2.5 py-0.5 text-[13px] font-extrabold text-[#F3D192]">
+                {stats.pendingPayments}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("scanner")}
+            className={`flex min-h-[54px] items-center justify-center gap-2.5 rounded-xl px-4 text-[17px] font-bold transition-all duration-200 cursor-pointer ${
+              activeTab === "scanner"
+                ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+            }`}
+          >
+            <ScanLine className="h-5 w-5" />
+            <span>Մուտքի Ստուգում (QR)</span>
+          </button>
+        </div>
+
+        {/* ՆԵՐԴԻՐ 1 — ԻՄ ԻՐԱԴԱՐՁՈՒԹՅՈՒՆՆԵՐԸ */}
+        {activeTab === "events" && (
+          <div className="space-y-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="text-[22px] font-bold text-white">
+                Իրադարձություններ ({events.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCreateForm((v) => !v)}
+                className="btn-brand inline-flex items-center justify-center gap-2 px-6 cursor-pointer"
+              >
+                <Plus className="h-5 w-5" />
+                <span>
+                  {showCreateForm
+                    ? "Փակել ձևաթուղթը"
+                    : "Ստեղծել նոր հրավեր / միջոցառում"}
+                </span>
+              </button>
+            </div>
+
+            {/* Նոր իրադարձության ստեղծման ձևաթուղթ */}
+            {showCreateForm && (
+              <form
+                onSubmit={handleCreateEvent}
+                className="rounded-3xl border border-[#E89B54]/45 bg-[#121622] p-6 sm:p-8 space-y-6 animate-fade-up"
+              >
+                <div>
+                  <h3 className="font-serif-armenian text-[24px] font-bold text-white">
+                    Նոր հրավիրատոմս կամ միջոցառում
+                  </h3>
+                  <p className="mt-1 text-[16px] text-slate-300">
+                    Ընտրեք ռեժիմը և լրացրեք հիմնական տվյալները 2 րոպեում։
+                  </p>
+                </div>
+
+                {/* Ռեժիմի ընտրություն */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewMode("invitation");
+                      setIsPublic(false);
+                    }}
+                    className={`flex min-h-[76px] items-center gap-3.5 rounded-2xl border-2 px-5 py-3.5 text-left transition-all duration-200 cursor-pointer ${
+                      newMode === "invitation"
+                        ? "border-[#F0C87C] bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_10px_24px_-10px_rgba(219,163,84,0.65)]"
+                        : "border-white/15 bg-[#0B0D14]/85 text-[#D8DCE6] hover:border-[#DBA354]/60"
+                    }`}
+                  >
+                    <Sparkles className="h-6 w-6 shrink-0" />
+                    <div>
+                      <p className="text-[18px] font-bold">
+                        Անձնական հրավիրատոմս
+                      </p>
+                      <p className="text-[14px] opacity-85">
+                        Հարսանիք, կնունք, ծնունդ • Միշտ փակ (միայն հղումով)
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setNewMode("ticket_slot")}
+                    className={`flex min-h-[76px] items-center gap-3.5 rounded-2xl border-2 px-5 py-3.5 text-left transition-all duration-200 cursor-pointer ${
+                      newMode === "ticket_slot"
+                        ? "border-[#F0C87C] bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_10px_24px_-10px_rgba(219,163,84,0.65)]"
+                        : "border-white/15 bg-[#0B0D14]/85 text-[#D8DCE6] hover:border-[#DBA354]/60"
+                    }`}
+                  >
+                    <Ticket className="h-6 w-6 shrink-0" />
+                    <div>
+                      <p className="text-[18px] font-bold">
+                        Միջոցառում / Ժամային սլոթ
+                      </p>
+                      <p className="text-[14px] opacity-85">
+                        Վորքշոփ, երեկո, տեղերի ամրագրում և վճարում
+                      </p>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Թեմատիկ ոճի ընտրություն */}
+                <div className="space-y-2.5">
+                  <label className="block text-[16px] font-semibold text-slate-200">
+                    Հրավիրատոմսի թեմատիկ ոճը
+                  </label>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    {EVENT_THEME_LIST.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setThemePreset(t.id)}
+                        className={`flex items-center gap-3 rounded-2xl border-2 p-3.5 text-left transition-all duration-200 cursor-pointer ${
+                          themePreset === t.id
+                            ? "border-[#E8BA6B] bg-[#DBA354]/[0.14]"
+                            : "border-white/15 bg-[#0B0D14]/85 hover:border-[#DBA354]/60"
+                        }`}
+                      >
+                        <span
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 text-[14px] font-bold"
+                          style={{
+                            backgroundColor: t.swatchBg,
+                            borderColor: t.swatchAccent,
+                            color: t.swatchText,
+                          }}
+                        >
+                          Աա
+                        </span>
+                        <span className="text-[15px] font-bold text-white">
+                          {t.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Հիմնական դաշտեր */}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[16px] font-semibold text-slate-200">
+                      Անվանումը
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder={
+                        newMode === "invitation"
+                          ? "Օրինակ՝ Դավիթի և Մարիամի Հարսանիք"
+                          : "Օրինակ՝ Գինու համտեսի երեկո"
+                      }
+                      className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[16px] font-semibold text-slate-200">
+                      Ամսաթիվ և ժամ
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={eventDate}
+                      onChange={(e) => setEventDate(e.target.value)}
+                      className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white focus:border-[#E89B54] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[16px] font-semibold text-slate-200">
+                      Տեղերի ընդհանուր քանակ
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={5000}
+                      value={totalCapacity}
+                      onChange={(e) => setTotalCapacity(Number(e.target.value))}
+                      className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white focus:border-[#E89B54] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[16px] font-semibold text-slate-200">
+                      Վայրը / Հասցեն
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={locationName}
+                      onChange={(e) => setLocationName(e.target.value)}
+                      placeholder="Օրինակ՝ Դվին Հոլլ, Պարոնյան 40, Երևան"
+                      className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[16px] font-semibold text-slate-200">
+                      Քարտեզի հղում (ըստ ցանկության)
+                    </label>
+                    <input
+                      type="url"
+                      value={mapUrl}
+                      onChange={(e) => setMapUrl(e.target.value)}
+                      placeholder="Քարտեզի հղումը (ըստ ցանկության)"
+                      className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[16px] font-semibold text-slate-200">
+                      Նկարագրություն / Ջերմ ուղերձ հյուրերին
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="Գրեք հրավերի տեքստը կամ միջոցառման մանրամասները..."
+                      className="mt-1.5 w-full rounded-2xl border border-white/15 bg-[#0B0D13] p-4 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Ռեժիմ Ա՝ Ժամանակացույց (Եկեղեցի, Սրահ) */}
+                {newMode === "invitation" && (
+                  <div className="space-y-3 rounded-2xl border border-white/10 bg-[#0B0D13]/70 p-4 sm:p-5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-[17px] font-bold text-white">
+                          Օրվա ժամանակացույց (ըստ ցանկության)
+                        </p>
+                        <p className="text-[14px] text-slate-400">
+                          Օրինակ՝ Եկեղեցի և Սրահ՝ յուրաքանչյուրն իր քարտեզի
+                          կոճակով
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScheduleDrafts((prev) => [
+                            ...prev,
+                            { time: "19:00", title: "", location: "" },
+                          ])
+                        }
+                        className="rounded-xl border border-[#E89B54]/50 px-3.5 py-2 text-[15px] font-semibold text-[#E89B54] hover:bg-[#E89B54]/10 cursor-pointer"
+                      >
+                        + Ավելացնել կետ
+                      </button>
+                    </div>
+
+                    {scheduleDrafts.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="grid gap-2.5 sm:grid-cols-12 items-center"
+                      >
+                        <input
+                          type="text"
+                          value={item.time}
+                          onChange={(e) => {
+                            const next = [...scheduleDrafts];
+                            next[idx] = { ...next[idx], time: e.target.value };
+                            setScheduleDrafts(next);
+                          }}
+                          placeholder="14:30"
+                          className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-2"
+                        />
+                        <input
+                          type="text"
+                          value={item.title}
+                          onChange={(e) => {
+                            const next = [...scheduleDrafts];
+                            next[idx] = { ...next[idx], title: e.target.value };
+                            setScheduleDrafts(next);
+                          }}
+                          placeholder="Եկեղեցի կամ Սրահ"
+                          className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-4"
+                        />
+                        <input
+                          type="text"
+                          value={item.location}
+                          onChange={(e) => {
+                            const next = [...scheduleDrafts];
+                            next[idx] = {
+                              ...next[idx],
+                              location: e.target.value,
+                            };
+                            setScheduleDrafts(next);
+                          }}
+                          placeholder="Վայրի հասցեն"
+                          className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-5"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setScheduleDrafts((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10 hover:text-[#EF4444] cursor-pointer"
+                        >
+                          <Trash2 className="h-5 w-5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Ռեժիմ Բ՝ Գին, Վճարման տվյալներ և Ժամային սլոթեր */}
+                {newMode === "ticket_slot" && (
+                  <div className="space-y-5 rounded-2xl border border-white/10 bg-[#0B0D13]/70 p-4 sm:p-5">
+                    <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#121622] px-4 py-3 text-[15px] text-slate-300">
+                      <Lock className="h-4 w-4 shrink-0 text-[#E89B54]" />
+                      <span>
+                        Իրադարձությունը հասանելի է միայն իր եզակի հղումով և չի
+                        ցուցադրվում գլխավոր էջի ցանկում։
+                      </span>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-[16px] font-semibold text-slate-200">
+                          Մասնակցության արժեք (֏, 0 = անվճար)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step={500}
+                          value={priceAmd}
+                          onChange={(e) => setPriceAmd(Number(e.target.value))}
+                          className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#121622] px-4 text-[18px] text-white focus:border-[#E89B54] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[16px] font-semibold text-slate-200">
+                          Սպասարկման վճար (֏, ըստ ցանկության)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step={100}
+                          value={serviceFeeAmd}
+                          onChange={(e) =>
+                            setServiceFeeAmd(Number(e.target.value))
+                          }
+                          className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#121622] px-4 text-[18px] text-white focus:border-[#E89B54] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[16px] font-semibold text-slate-200">
+                          Վճարման տվյալներ (Idram կամ բանկային քարտ)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={paymentDetails}
+                          onChange={(e) => setPaymentDetails(e.target.value)}
+                          placeholder="Օրինակ՝ Իդրամ՝ 104829510 կամ քարտի համարը և ստացողի անունը"
+                          className="mt-1.5 w-full rounded-2xl border border-white/15 bg-[#121622] p-3.5 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Ժամային սլոթեր */}
+                    <div className="space-y-3 border-t border-white/10 pt-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-[17px] font-bold text-white">
+                            Ժամային սլոթեր (ըստ անհրաժեշտության)
+                          </p>
+                          <p className="text-[14px] text-slate-400">
+                            Օրինակ՝ 18:00 - 19:30 (12 տեղ), 20:00 - 21:30 (12
+                            տեղ)
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSlotDrafts((prev) => [
+                              ...prev,
+                              { slot_label: "18:00 - 19:30", capacity: 12 },
+                            ])
+                          }
+                          className="rounded-xl border border-[#E89B54]/50 px-3.5 py-2 text-[15px] font-semibold text-[#E89B54] hover:bg-[#E89B54]/10 cursor-pointer"
+                        >
+                          + Ավելացնել սլոթ
+                        </button>
+                      </div>
+
+                      {slotDrafts.map((slot, idx) => (
+                        <div
+                          key={idx}
+                          className="grid gap-2.5 sm:grid-cols-12 items-center"
+                        >
+                          <input
+                            type="text"
+                            value={slot.slot_label}
+                            onChange={(e) => {
+                              const next = [...slotDrafts];
+                              next[idx] = {
+                                ...next[idx],
+                                slot_label: e.target.value,
+                              };
+                              setSlotDrafts(next);
+                            }}
+                            placeholder="Օր․՝ 18:00 - 19:30"
+                            className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-7"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            value={slot.capacity}
+                            onChange={(e) => {
+                              const next = [...slotDrafts];
+                              next[idx] = {
+                                ...next[idx],
+                                capacity: Number(e.target.value),
+                              };
+                              setSlotDrafts(next);
+                            }}
+                            placeholder="Տեղերի քանակ"
+                            className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-4"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSlotDrafts((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 hover:bg-white/10 hover:text-[#EF4444] cursor-pointer"
+                          >
+                            <Trash2 className="h-5 w-5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {createError && (
+                  <p className="rounded-2xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-4 text-[16px] text-[#FCA5A5]">
+                    {createError}
+                  </p>
+                )}
+
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="submit"
+                    disabled={creating}
+                    className="btn-brand px-8 cursor-pointer"
+                  >
+                    {creating
+                      ? "Ստեղծվում է..."
+                      : newMode === "invitation"
+                      ? "Ստեղծել հրավիրատոմսը"
+                      : "Ստեղծել միջոցառումը"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateForm(false)}
+                    className="btn-secondary-dark px-6 cursor-pointer"
+                  >
+                    Չեղարկել
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Իրադարձությունների ցանկ */}
+            <div className="grid gap-5 md:grid-cols-2">
+              {events.map((ev) => (
+                <article
+                  key={ev.id}
+                  className="flex flex-col justify-between rounded-3xl border border-white/10 bg-[#121622] p-6"
+                >
+                  <div className="space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[14px] font-semibold ${
+                          ev.mode === "invitation"
+                            ? "border border-[#DBA354]/45 bg-[#DBA354]/14 text-[#F3D192]"
+                            : "border border-[#E5C896]/35 bg-white/[0.06] text-[#E5C896]"
+                        }`}
+                      >
+                        {ev.mode === "invitation"
+                          ? "Հրավիրատոմս"
+                          : "Միջոցառում / Սլոթ"}
+                      </span>
+
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold ${
+                          ev.is_public
+                            ? "bg-[#10B981]/15 text-[#34D399]"
+                            : "bg-white/10 text-slate-300"
+                        }`}
+                      >
+                        {ev.is_public ? (
+                          <>
+                            <Globe className="h-3.5 w-3.5" />
+                            Հանրային
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="h-3.5 w-3.5" />
+                            Փակ (միայն հղումով)
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <h3 className="font-serif-armenian text-[22px] font-bold text-white">
+                      {ev.title}
+                    </h3>
+
+                    <div className="space-y-1.5 text-[16px] text-slate-300">
+                      <p className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-[#E89B54]" />
+                        <span>
+                          {formatArmenianDate(ev.event_date)} •{" "}
+                          {formatArmenianTime(ev.event_date)}
+                        </span>
+                      </p>
+                      <p className="flex items-center gap-2">
+                        <MapPin className="h-4 w-4 text-[#E89B54]" />
+                        <span className="line-clamp-1">{ev.location_name}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#0B0D13]/80 px-4 py-3 text-[15px]">
+                      <span className="text-slate-300">
+                        Ամրագրված՝{" "}
+                        <strong className="text-white">
+                          {ev.reserved_count}
+                        </strong>{" "}
+                        / {ev.total_capacity}
+                      </span>
+                      <span className="font-bold text-[#E89B54]">
+                        {ev.mode === "invitation"
+                          ? "Անվճար"
+                          : formatAmd(ev.price_amd)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 1 սեղմումով հղման պատճենում և գործողություններ */}
+                  <div className="mt-5 flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyEventLink(ev)}
+                      className="btn-brand flex-1 inline-flex items-center justify-center gap-2 px-4 text-[16px] cursor-pointer"
+                    >
+                      {copiedEventId === ev.id ? (
+                        <>
+                          <Check className="h-5 w-5" />
+                          <span>Հղումը պատճենված է</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-5 w-5" />
+                          <span>Պատճենել հղումը</span>
+                        </>
+                      )}
+                    </button>
+
+                    <Link
+                      href={`/e/${ev.slug}`}
+                      target="_blank"
+                      className="btn-secondary-dark inline-flex items-center justify-center gap-1.5 px-4 text-[16px]"
+                      title="Բացել հրավերի էջը"
+                    >
+                      <ExternalLink className="h-5 w-5" />
+                      <span>Բացել</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyManageLink(ev)}
+                      className="btn-secondary-dark inline-flex items-center justify-center gap-1.5 px-3.5 text-[15px] cursor-pointer"
+                      title="Պատճենել տանտիրոջ գաղտնի կառավարման հղումը"
+                    >
+                      {copiedManageId === ev.id ? (
+                        <>
+                          <Check className="h-4 w-4 text-[#10B981]" />
+                          <span>Պատճենված է</span>
+                        </>
+                      ) : (
+                        <>
+                          <KeyRound className="h-4 w-4 text-[#E89B54]" />
+                          <span>Գաղտնի հղում</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedEventFilter(ev.id);
+                        setActiveTab("guests");
+                      }}
+                      className="btn-secondary-dark inline-flex items-center justify-center px-3.5 cursor-pointer"
+                      title="Տեսնել հյուրերին"
+                    >
+                      <Users className="h-5 w-5 text-[#E89B54]" />
+                    </button>
+
+                    {!ev.is_demo && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEvent(ev.id)}
+                        className="flex min-h-[52px] w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#0B0D13] text-slate-400 hover:border-[#EF4444]/60 hover:text-[#EF4444] cursor-pointer"
+                        title="Հեռացնել"
+                      >
+                        <Trash2 className="h-5 w-5" />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ՆԵՐԴԻՐ 2 — ՀՅՈՒՐԵՐ ԵՎ ՍԵՂԱՆՆԵՐ */}
+        {activeTab === "guests" && (
+          <div className="space-y-6">
+            {/* Ընդհանուր վիճակագրություն */}
+            <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+              <div className="rounded-2xl border border-white/10 bg-[#121622] p-5">
+                <p className="text-[14px] text-slate-400">Հաստատված հյուրեր</p>
+                <p className="mt-1 text-[32px] font-extrabold text-[#10B981]">
+                  {stats.confirmedGuests}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-[#121622] p-5">
+                <p className="text-[14px] text-slate-400">Սպասվող վճարումներ</p>
+                <p className="mt-1 text-[32px] font-extrabold text-[#F59E0B]">
+                  {stats.pendingPayments}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-[#121622] p-5">
+                <p className="text-[14px] text-slate-400">Մուտք գործածներ</p>
+                <p className="mt-1 text-[32px] font-extrabold text-white">
+                  {stats.checkedInGuests}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-[#121622] p-5">
+                <p className="text-[14px] text-slate-400">Ազատ տեղեր</p>
+                <p className="mt-1 text-[32px] font-extrabold text-[#E89B54]">
+                  {stats.remainingSeats}
+                </p>
+              </div>
+            </div>
+
+            {/* Ֆիլտր ըստ իրադարձության */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="text-[22px] font-bold text-white">
+                Հյուրերի ցանկ ({filteredBookings.length})
+              </h2>
+              <select
+                value={selectedEventFilter}
+                onChange={(e) => setSelectedEventFilter(e.target.value)}
+                className="min-h-[52px] rounded-2xl border border-white/15 bg-[#121622] px-4 text-[17px] text-white focus:border-[#E89B54] focus:outline-none"
+              >
+                <option value="all">Բոլոր իրադարձությունները</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {filteredBookings.length === 0 ? (
+              <div className="rounded-3xl border border-white/10 bg-[#121622] p-10 text-center text-[18px] text-slate-300">
+                Դեռ գրանցված հյուրեր չկան։ Կիսվեք հղումով՝ առաջին հյուրերին
+                ստանալու համար։
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredBookings.map((booking) => {
+                  const tableValue =
+                    tableDrafts[booking.id] ?? booking.table_number ?? "";
+                  const isBusy = savingBookingId === booking.id;
+                  const isLockExpired =
+                    booking.payment_status === "pending" &&
+                    booking.locked_until &&
+                    new Date(booking.locked_until).getTime() <= Date.now();
+
+                  return (
+                    <article
+                      key={booking.id}
+                      className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-6 space-y-4"
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-[21px] font-bold text-white break-words">
+                              {booking.guest_name}
+                            </h3>
+                            <span className="rounded-lg bg-white/10 px-2.5 py-0.5 text-[14px] font-bold text-[#E89B54]">
+                              #{booking.order_code}
+                            </span>
+                            <span className="rounded-lg bg-white/10 px-2.5 py-0.5 text-[14px] font-semibold text-slate-200">
+                              {booking.guests_count} հյուր
+                            </span>
+                          </div>
+
+                          <p className="text-[15px] text-slate-300">
+                            {booking.event_title}
+                            {booking.slot_label ? ` • ${booking.slot_label}` : ""}
+                          </p>
+
+                          {booking.guest_contact && (
+                            <p className="text-[15px] text-slate-400 break-words">
+                              Կապ՝ {booking.guest_contact}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Կարգավիճակի պիտակներ */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {booking.rsvp_status === "declined" ? (
+                            <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1.5 text-[14px] font-bold text-[#FCA5A5]">
+                              Չի կարող գալ
+                            </span>
+                          ) : booking.pass_status === "used" ? (
+                            <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1.5 text-[14px] font-bold text-[#FCA5A5]">
+                              Մուտք է գործել
+                            </span>
+                          ) : booking.payment_status === "rejected" ? (
+                            <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1.5 text-[14px] font-bold text-[#FCA5A5]">
+                              Վճարումը մերժված է
+                            </span>
+                          ) : isLockExpired ? (
+                            <span className="rounded-full bg-white/10 px-3.5 py-1.5 text-[14px] font-bold text-slate-300">
+                              Ժամկետն ավարտվել է • տեղն ազատված է
+                            </span>
+                          ) : booking.payment_status === "pending" ? (
+                            <span className="rounded-full bg-[#F59E0B]/20 px-3.5 py-1.5 text-[14px] font-bold text-[#FCD34D]">
+                              Սպասում է հաստատման •{" "}
+                              {formatAmd(booking.total_amount_amd)}
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-[#10B981]/20 px-3.5 py-1.5 text-[14px] font-bold text-[#34D399]">
+                              Ակտիվ անցագիր
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Բարեմաղթանք */}
+                      {booking.wish_text && (
+                        <div className="rounded-2xl border border-[#E89B54]/25 bg-[#0B0D13]/70 p-3.5 text-[16px] italic text-slate-200">
+                          «{booking.wish_text}»
+                        </div>
+                      )}
+
+                      {/* Սեղանի նշանակում + Վճարման 1-click հաստատում/մերժում + Անցագրի հղում */}
+                      <div className="flex flex-col gap-3 border-t border-white/10 pt-4 lg:flex-row lg:items-center lg:justify-between">
+                        {/* Սեղանի նշանակում */}
+                        {booking.rsvp_status === "attending" && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              list="hexora-table-options"
+                              value={tableValue}
+                              onChange={(e) =>
+                                setTableDrafts((prev) => ({
+                                  ...prev,
+                                  [booking.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Սեղան № 7"
+                              className="min-h-[48px] w-48 rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleSaveTable(booking.id, tableValue)
+                              }
+                              className="min-h-[48px] rounded-xl border border-[#E89B54]/50 bg-[#E89B54]/15 px-4 text-[15px] font-bold text-[#F5B971] hover:bg-[#E89B54]/25 cursor-pointer"
+                            >
+                              Նշանակել սեղան
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Վճարման հաստատում / մերժում, կտրոն և հեռացում */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {booking.receipt_url && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReceiptModalUrl(booking.receipt_url)
+                              }
+                              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-semibold text-slate-200 hover:border-[#E89B54] cursor-pointer"
+                            >
+                              <FileImage className="h-4 w-4 text-[#E89B54]" />
+                              <span>Տեսնել կտրոնը</span>
+                            </button>
+                          )}
+
+                          {booking.payment_status === "pending" && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handlePaymentDecision(booking.id, "approve")
+                                }
+                                className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl bg-[#10B981] px-4 text-[16px] font-bold text-white hover:bg-[#059669] cursor-pointer"
+                              >
+                                <CheckCircle2 className="h-5 w-5" />
+                                <span>Հաստատել</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handlePaymentDecision(booking.id, "reject")
+                                }
+                                className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl bg-[#EF4444] px-4 text-[16px] font-bold text-white hover:bg-[#DC2626] cursor-pointer"
+                              >
+                                <XCircle className="h-5 w-5" />
+                                <span>Մերժել</span>
+                              </button>
+                            </>
+                          )}
+
+                          {booking.rsvp_status === "attending" && (
+                            <Link
+                              href={`/p/${booking.pass_code}`}
+                              target="_blank"
+                              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-semibold text-slate-200 transition hover:border-[#E8BA6B]"
+                            >
+                              <QrCode className="h-4 w-4 text-[#E8BA6B]" />
+                              <span>Անցագիր</span>
+                              <Eye className="h-4 w-4 opacity-70" />
+                            </Link>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDeleteBooking(booking.id)}
+                            className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-[#0B0D13] text-slate-400 hover:border-[#EF4444]/60 hover:text-[#EF4444] cursor-pointer"
+                            title="Հեռացնել հայտը"
+                          >
+                            <Trash2 className="h-5 w-5" />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Արագ առաջարկվող սեղանների ցանկ */}
+            <datalist id="hexora-table-options">
+              {Array.from({ length: 20 }, (_, i) => (
+                <option key={i + 1} value={`Սեղան № ${i + 1}`} />
+              ))}
+            </datalist>
+          </div>
+        )}
+
+        {/* ՆԵՐԴԻՐ 3 — ՄՈՒՏՔԻ ՍՏՈՒԳՈՒՄ (QR ՍԿԱՆԵՐ) */}
+        {activeTab === "scanner" && (
+          <QrScannerPanel onCheckedIn={refreshAll} />
+        )}
+
+        <div className="pt-10">
+          <HexoraSignatureBar compact />
+        </div>
+      </main>
+    </div>
+  );
+}

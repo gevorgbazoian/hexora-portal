@@ -1,0 +1,91 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  createEvent,
+  listAdminEvents,
+  listHomepageEvents,
+} from "@/lib/db/repository";
+import { isAdminRequestAuthenticated } from "@/lib/admin-auth";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  try {
+    const scope = req.nextUrl.searchParams.get("scope");
+    if (scope === "admin") {
+      if (!isAdminRequestAuthenticated(req)) {
+        return NextResponse.json(
+          { error: "Մուտքը պաշտպանված է։ Խնդրում ենք մուտք գործել վահանակ։" },
+          { status: 401 }
+        );
+      }
+      const ownerId = req.nextUrl.searchParams.get("ownerId");
+      const events = await listAdminEvents(ownerId);
+      return NextResponse.json({ events });
+    }
+
+    // Գլխավոր էջի համար՝ միայն հանրային և ցուցադրական օրինակները
+    const events = await listHomepageEvents();
+    return NextResponse.json({ events });
+  } catch (error) {
+    console.error("GET /api/events error:", error);
+    return NextResponse.json(
+      { error: "Չհաջողվեց բեռնել իրադարձությունները։" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  if (!isAdminRequestAuthenticated(req)) {
+    return NextResponse.json(
+      { error: "Մուտքը պաշտպանված է։ Խնդրում ենք մուտք գործել վահանակ։" },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const body = await req.json();
+
+    if (!body.title?.trim() || !body.location_name?.trim() || !body.event_date) {
+      return NextResponse.json(
+        { error: "Խնդրում ենք լրացնել անվանումը, ամսաթիվը և վայրը։" },
+        { status: 400 }
+      );
+    }
+
+    const mode = body.mode === "ticket_slot" ? "ticket_slot" : "invitation";
+    const event = await createEvent({
+      owner_id: body.owner_id || null,
+      mode,
+      theme_preset: body.theme_preset,
+      title: body.title,
+      description: body.description || "",
+      event_date: body.event_date,
+      location_name: body.location_name,
+      map_url: body.map_url || "",
+      is_public: false,
+      total_capacity: Number(body.total_capacity) || 80,
+      price_amd: Number(body.price_amd) || 0,
+      service_fee_amd: Number(body.service_fee_amd) || 0,
+      payment_details: body.payment_details || "",
+      organizer_telegram: body.organizer_telegram || "",
+      schedule_items: Array.isArray(body.schedule_items)
+        ? body.schedule_items
+        : [],
+      slots: Array.isArray(body.slots) ? body.slots : [],
+    });
+
+    return NextResponse.json({ event }, { status: 201 });
+  } catch (error) {
+    console.error("POST /api/events error:", error);
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Չհաջողվեց ստեղծել իրադարձությունը։",
+      },
+      { status: 500 }
+    );
+  }
+}

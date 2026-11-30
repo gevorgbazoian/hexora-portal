@@ -1,0 +1,605 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Camera,
+  CameraOff,
+  CheckCircle2,
+  Clock,
+  Keyboard,
+  RefreshCw,
+  ScanLine,
+  Volume2,
+  VolumeX,
+  XCircle,
+} from "lucide-react";
+import { CheckInResult } from "@/lib/db/repository";
+import { formatArmenianTime } from "@/lib/format";
+
+function formatOrdinalHy(raw: string): string {
+  const digits = raw.match(/\d+/)?.[0];
+  if (!digits) return raw;
+  return digits === "1" ? "1-ին" : `${digits}-րդ`;
+}
+
+function formatWelcomeSeatingLine(
+  tableNumber?: string | null,
+  seatNumber?: string | null
+): string | null {
+  const cleanTable = tableNumber?.trim() || "";
+  const cleanSeat = seatNumber?.trim() || "";
+
+  if (cleanTable && cleanSeat) {
+    const tableDigits = cleanTable.match(/\d+/)?.[0];
+    const tablePart = tableDigits
+      ? `${formatOrdinalHy(tableDigits)} սեղան`
+      : cleanTable;
+    return `Ձեր տեղը՝ ${tablePart}, ${formatOrdinalHy(cleanSeat)} աթոռ`;
+  }
+  if (cleanTable) {
+    const tableDigits = cleanTable.match(/\d+/)?.[0];
+    return tableDigits
+      ? `Ձեր տեղը՝ ${formatOrdinalHy(tableDigits)} սեղան`
+      : `Ձեր տեղը՝ ${cleanTable}`;
+  }
+  return null;
+}
+
+function playCheckInFeedback(
+  status: CheckInResult["status"],
+  soundEnabled: boolean
+) {
+  if (typeof window === "undefined") return;
+
+  // Վիբրացիա հեռախոսի վրա
+  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+    if (status === "valid") {
+      navigator.vibrate(120);
+    } else if (status === "pending") {
+      navigator.vibrate(160);
+    } else {
+      navigator.vibrate([180, 90, 220]);
+    }
+  }
+
+  if (!soundEnabled) return;
+
+  // Կարճ ձայնային ազդանշան Web Audio API-ով (աշխատում է նաև առանց արտաքին ֆայլերի)
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const playTone = (
+      freq: number,
+      startOffset: number,
+      duration: number,
+      type: OscillatorType = "sine",
+      gainPeak = 0.22
+    ) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(gainPeak, now + startOffset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        now + startOffset + duration
+      );
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    if (status === "valid") {
+      // Ջերմ ու հստակ հաստատման երկձայն ազդանշան
+      playTone(880, 0, 0.13, "sine", 0.2);
+      playTone(1318.5, 0.12, 0.22, "sine", 0.22);
+    } else if (status === "pending") {
+      playTone(520, 0, 0.2, "triangle", 0.18);
+    } else {
+      // Մերժված / արդեն օգտագործված զգուշացնող ցածր կրկնակի ազդանշան
+      playTone(240, 0, 0.16, "sawtooth", 0.16);
+      playTone(180, 0.18, 0.24, "sawtooth", 0.18);
+    }
+
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 800);
+  } catch {
+    // Չենք ընդհատում սկանավորումը, եթե բրաուզերն արգելափակի աուդիոն
+  }
+}
+
+export function QrScannerPanel({
+  onCheckedIn,
+  eventId,
+  eventTitle,
+  manageToken,
+}: {
+  onCheckedIn?: () => void;
+  eventId?: string;
+  eventTitle?: string;
+  manageToken?: string;
+}) {
+  const scannerContainerId = "hexora-qr-reader";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const scannerRef = useRef<any>(null);
+  const processingRef = useRef(false);
+
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [manualCode, setManualCode] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [result, setResult] = useState<CheckInResult | null>(null);
+  const [recentScans, setRecentScans] = useState<CheckInResult[]>([]);
+
+  const stopCamera = useCallback(async () => {
+    try {
+      if (scannerRef.current) {
+        const state = scannerRef.current.getState?.();
+        if (state === 2 || state === 3) {
+          await scannerRef.current.stop();
+        }
+        scannerRef.current.clear?.();
+        scannerRef.current = null;
+      }
+    } catch {
+      // Ignore cleanup errors
+    } finally {
+      setCameraActive(false);
+    }
+  }, []);
+
+  const verifyCode = useCallback(
+    async (rawCode: string) => {
+      if (!rawCode.trim() || processingRef.current) return;
+      processingRef.current = true;
+      setVerifying(true);
+
+      try {
+        const res = await fetch("/api/passes/checkin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: rawCode.trim(),
+            event_id: eventId || undefined,
+            manage_token: manageToken || undefined,
+          }),
+        });
+
+        const data = (await res.json()) as CheckInResult;
+        playCheckInFeedback(data.status, soundEnabled);
+        setResult(data);
+        setRecentScans((prev) => [data, ...prev].slice(0, 6));
+        if (data.status === "valid" && onCheckedIn) {
+          onCheckedIn();
+        }
+      } catch {
+        playCheckInFeedback("not_found", soundEnabled);
+        setResult({
+          status: "not_found",
+          message: "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+        });
+      } finally {
+        setVerifying(false);
+      }
+    },
+    [eventId, manageToken, onCheckedIn, soundEnabled]
+  );
+
+  const startCamera = useCallback(async () => {
+    setCameraError(null);
+    setResult(null);
+    processingRef.current = false;
+
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+      await stopCamera();
+
+      const scanner = new Html5Qrcode(scannerContainerId);
+      scannerRef.current = scanner;
+
+      await scanner.start(
+        { facingMode: "environment" },
+        {
+          fps: 10,
+          qrbox: { width: 240, height: 240 },
+          aspectRatio: 1,
+        },
+        async (decodedText: string) => {
+          if (processingRef.current) return;
+          await verifyCode(decodedText);
+        },
+        () => {
+          // Կադրում QR դեռ չի գտնվել — նորմալ է
+        }
+      );
+
+      setCameraActive(true);
+    } catch (err) {
+      console.error("Camera start error:", err);
+      setCameraError(
+        "Չհաջողվեց միացնել տեսախցիկը։ Ստուգեք տեսախցիկի թույլտվությունը կամ մուտքագրեք անցագրի կոդը ձեռքով։"
+      );
+      setCameraActive(false);
+    }
+  }, [stopCamera, verifyCode]);
+
+  useEffect(() => {
+    return () => {
+      stopCamera();
+    };
+  }, [stopCamera]);
+
+  function handleNextGuest() {
+    setResult(null);
+    setManualCode("");
+    processingRef.current = false;
+  }
+
+  async function handleManualSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!manualCode.trim()) return;
+    processingRef.current = false;
+    await verifyCode(manualCode);
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Ամբողջ էկրանով բարձր հակադրության Օբսիդիան + Ոսկի ողջույնի / նախազգուշացման քարտ */}
+      {result && (() => {
+        const isValid = result.status === "valid";
+        const isAlreadyUsed = result.status === "already_used";
+        const isPending = result.status === "pending";
+        const seatingLine = formatWelcomeSeatingLine(
+          result.table_number,
+          result.seat_number
+        );
+
+        return (
+          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#08090D]/95 p-4 sm:p-6 backdrop-blur-xl animate-fade-up">
+            {/* Նուրբ շրջապատող լուսավորում ըստ կարգավիճակի */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 -z-10"
+              style={{
+                background: isValid
+                  ? "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(219, 163, 84, 0.16) 0%, rgba(16, 185, 129, 0.08) 45%, transparent 80%)"
+                  : isPending
+                  ? "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(245, 158, 11, 0.16) 0%, transparent 75%)"
+                  : "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(239, 68, 68, 0.2) 0%, transparent 75%)",
+              }}
+            />
+
+            <div
+              className={`relative w-full max-w-lg overflow-hidden rounded-[30px] p-6 sm:p-8 text-center shadow-[0_32px_90px_-20px_rgba(0,0,0,0.9)] ${
+                isValid
+                  ? "obsidian-glass border-[#E8BA6B]/50"
+                  : isPending
+                  ? "border-2 border-[#F59E0B]/55 bg-gradient-to-b from-[#1B160D] to-[#110E08]"
+                  : "border-2 border-[#EF4444]/60 bg-gradient-to-b from-[#1C0F13] to-[#11090C]"
+              }`}
+            >
+              <div
+                aria-hidden="true"
+                className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${
+                  isValid
+                    ? "from-transparent via-[#F0C87C] to-transparent"
+                    : isPending
+                    ? "from-transparent via-[#F59E0B] to-transparent"
+                    : "from-transparent via-[#EF4444] to-transparent"
+                }`}
+              />
+
+              {/* Կարգավիճակի պիտակ */}
+              <div className="flex justify-center">
+                {isValid ? (
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/45 bg-[#10B981]/15 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#6EE7B7]">
+                    <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
+                    <span>Մուտքը հաստատված է</span>
+                  </span>
+                ) : isAlreadyUsed ? (
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#EF4444]/50 bg-[#EF4444]/18 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCA5A5]">
+                    <XCircle className="h-4.5 w-4.5 text-[#F87171]" />
+                    <span>Կրկնակի սկան • Արդեն մուտք է գործել</span>
+                  </span>
+                ) : isPending ? (
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#F59E0B]/50 bg-[#F59E0B]/18 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCD34D]">
+                    <Clock className="h-4.5 w-4.5 text-[#FBBF24]" />
+                    <span>Սպասում է հաստատման</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#EF4444]/50 bg-[#EF4444]/18 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCA5A5]">
+                    <XCircle className="h-4.5 w-4.5 text-[#F87171]" />
+                    <span>Մուտքը մերժված է</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Գլխավոր ողջույն / հաղորդագրություն */}
+              {isValid && result.guest_name ? (
+                <div className="mt-6 space-y-5">
+                  <h2 className="font-serif-armenian text-[30px] font-bold leading-snug text-[#FAF6EE] sm:text-[36px]">
+                    Բարի գալուստ, {result.guest_name}
+                  </h2>
+
+                  {seatingLine ? (
+                    <div className="rounded-2xl border border-[#E8BA6B]/50 bg-[#DBA354]/[0.13] px-5 py-5 shadow-[inset_0_1px_0_rgba(243,209,146,0.22)]">
+                      <p className="text-[24px] font-extrabold leading-snug text-[#F3D192] sm:text-[28px]">
+                        {seatingLine}
+                      </p>
+                      <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2.5 text-[15.5px] font-bold">
+                        {result.table_number && (
+                          <span className="rounded-full border border-[#E8BA6B]/50 bg-[#08090D]/80 px-4 py-1.5 text-[#F5D69B]">
+                            {result.table_number}
+                            {result.seat_number
+                              ? ` • Աթոռ № ${result.seat_number}`
+                              : " • Աթոռը նշանակված չէ"}
+                          </span>
+                        )}
+                        {result.slot_label && (
+                          <span className="rounded-full border border-white/15 bg-[#08090D]/75 px-3.5 py-1.5 text-[#C5CBD8]">
+                            {result.slot_label}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-white/12 bg-[#0B0D14]/80 px-5 py-4">
+                      <p className="text-[16px] font-medium text-[#B8BECB]">
+                        Տեղը դեռ նշանակված չէ • Կազմակերպիչը կարող է նշանակել
+                        սեղանն ու աթոռը կաբինետից
+                      </p>
+                    </div>
+                  )}
+
+                  {result.event_title && (
+                    <p className="text-[15.5px] font-medium text-[#98A0B3]">
+                      {result.event_title}
+                      {result.order_code ? ` • #${result.order_code}` : ""}
+                    </p>
+                  )}
+                </div>
+              ) : isAlreadyUsed ? (
+                <div className="mt-6 space-y-4">
+                  <h2 className="font-serif-armenian text-[28px] font-bold leading-snug text-[#FAF6EE] sm:text-[32px]">
+                    Այս անցագիրն արդեն օգտագործված է
+                  </h2>
+
+                  <div className="rounded-2xl border border-[#EF4444]/40 bg-[#0B0D14]/85 p-5 space-y-2.5">
+                    {result.guest_name && (
+                      <p className="text-[24px] font-extrabold text-[#FAF6EE]">
+                        {result.guest_name}
+                      </p>
+                    )}
+                    {result.checked_in_at && (
+                      <p className="text-[18px] font-bold text-[#FCA5A5]">
+                        Արդեն մուտք է գործել{" "}
+                        {formatArmenianTime(result.checked_in_at)}-ին
+                      </p>
+                    )}
+                    {(result.table_number || result.seat_number) && (
+                      <p className="pt-1 text-[16px] font-semibold text-[#ECC074]">
+                        {[
+                          result.table_number,
+                          result.seat_number ? `Աթոռ № ${result.seat_number}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" • ")}
+                      </p>
+                    )}
+                    {result.order_code && (
+                      <p className="text-[14px] text-[#98A0B3]">
+                        Անցագիր՝ #{result.order_code}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-6 space-y-4">
+                  <h2 className="font-serif-armenian text-[28px] font-bold leading-snug text-[#FAF6EE] sm:text-[32px]">
+                    {result.message}
+                  </h2>
+                  {result.guest_name && (
+                    <div className="rounded-2xl border border-white/12 bg-[#0B0D14]/80 p-4 space-y-1">
+                      <p className="text-[22px] font-bold text-[#FAF6EE]">
+                        {result.guest_name}
+                      </p>
+                      {result.event_title && (
+                        <p className="text-[15.5px] text-[#B8BECB]">
+                          {result.event_title}
+                        </p>
+                      )}
+                      {result.order_code && (
+                        <p className="text-[14px] text-[#98A0B3]">
+                          #{result.order_code}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleNextGuest}
+                className="btn-brand mt-7 flex min-h-[58px] w-full items-center justify-center gap-2.5 px-8 text-[18.5px] cursor-pointer"
+              >
+                <RefreshCw className="h-5 w-5" />
+                <span>Սկանավորել հաջորդ հյուրին</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Տեսախցիկով QR սկաներ */}
+      <div className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-7">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2.5 text-[22px] font-bold text-white">
+              <ScanLine className="h-6 w-6 text-[#E89B54]" />
+              <span>Մուտքի արագ QR ստուգում</span>
+            </h2>
+            <p className="mt-1 text-[16px] text-slate-300">
+              {eventTitle
+                ? `Կապված է միայն «${eventTitle}» միջոցառման հետ։`
+                : "Ուղղեք հեռախոսի տեսախցիկը հյուրի անցագրի QR կոդի վրա։"}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((v) => !v)}
+              className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-semibold text-slate-200 hover:border-[#E89B54] cursor-pointer"
+              title="Միացնել կամ անջատել սկաների ձայնը"
+            >
+              {soundEnabled ? (
+                <>
+                  <Volume2 className="h-5 w-5 text-[#10B981]" />
+                  <span>Ձայն՝ միացված</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-5 w-5 text-slate-400" />
+                  <span>Ձայն՝ անջատված</span>
+                </>
+              )}
+            </button>
+
+            {!cameraActive ? (
+              <button
+                type="button"
+                onClick={startCamera}
+                className="btn-brand inline-flex items-center justify-center gap-2 px-6 cursor-pointer"
+              >
+                <Camera className="h-5 w-5" />
+                <span>Միացնել տեսախցիկը</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-[#EF4444]/50 bg-[#EF4444]/15 px-5 text-[17px] font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/25 cursor-pointer"
+              >
+                <CameraOff className="h-5 w-5" />
+                <span>Անջատել տեսախցիկը</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-5 overflow-hidden rounded-2xl border border-[#E89B54]/30 bg-[#0B0D13]">
+          <div
+            id={scannerContainerId}
+            className="mx-auto min-h-[260px] w-full max-w-[420px]"
+          />
+          {!cameraActive && (
+            <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#E89B54]/40 bg-[#171C2B] text-[#E89B54]">
+                <Camera className="h-8 w-8" />
+              </div>
+              <p className="mt-4 text-[18px] font-semibold text-white">
+                Տեսախցիկը պատրաստ է սկանավորման
+              </p>
+              <p className="mt-1 max-w-sm text-[15px] text-slate-400">
+                Սեղմեք «Միացնել տեսախցիկը»՝ վավեր անցագրերը 1 վայրկյանում
+                ստուգելու և կրկնակի մուտքը կանխելու համար։
+              </p>
+            </div>
+          )}
+        </div>
+
+        {cameraError && (
+          <div className="mt-4 rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-4 text-[16px] text-[#FCD34D]">
+            {cameraError}
+          </div>
+        )}
+      </div>
+
+      {/* Կոդով ձեռքով ստուգում */}
+      <div className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-7">
+        <h3 className="flex items-center gap-2 text-[20px] font-bold text-white">
+          <Keyboard className="h-5 w-5 text-[#E89B54]" />
+          <span>Ստուգել պատվերի կամ անցագրի կոդով</span>
+        </h3>
+        <form
+          onSubmit={handleManualSubmit}
+          className="mt-4 flex flex-col gap-3 sm:flex-row"
+        >
+          <input
+            type="text"
+            value={manualCode}
+            onChange={(e) => setManualCode(e.target.value)}
+            placeholder="Մուտքագրեք պատվերի կոդը, օր․՝ HEX-1007"
+            className="min-h-[54px] flex-1 rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[19px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={verifying || !manualCode.trim()}
+            className="btn-brand px-7 cursor-pointer"
+          >
+            {verifying ? "Ստուգվում է..." : "Ստուգել մուտքը"}
+          </button>
+        </form>
+      </div>
+
+      {/* Վերջին սկանավորումների պատմություն */}
+      {recentScans.length > 0 && (
+        <div className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-6">
+          <h3 className="text-[18px] font-bold text-white">
+            Վերջին ստուգումները
+          </h3>
+          <div className="mt-3 space-y-2.5">
+            {recentScans.map((scan, idx) => (
+              <div
+                key={idx}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D13]/80 px-4 py-3"
+              >
+                <div>
+                  <p className="text-[17px] font-bold text-white">
+                    {scan.guest_name || "Անհայտ կոդ"}
+                  </p>
+                  <p className="text-[14px] text-slate-400">
+                    {scan.message}
+                    {scan.order_code ? ` • #${scan.order_code}` : ""}
+                    {scan.status === "already_used" && scan.checked_in_at
+                      ? ` • Մուտք՝ ${formatArmenianTime(scan.checked_in_at)}`
+                      : ""}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-3.5 py-1 text-[14px] font-bold ${
+                    scan.status === "valid"
+                      ? "bg-[#10B981]/20 text-[#34D399]"
+                      : scan.status === "pending"
+                      ? "bg-[#F59E0B]/20 text-[#FCD34D]"
+                      : "bg-[#EF4444]/20 text-[#FCA5A5]"
+                  }`}
+                >
+                  {scan.status === "valid"
+                    ? "Մուտքը թույլատրված է"
+                    : scan.status === "already_used"
+                    ? "Արդեն օգտագործված"
+                    : scan.status === "pending"
+                    ? "Սպասման մեջ"
+                    : "Մերժված / Չի գտնվել"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

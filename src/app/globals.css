@@ -1,0 +1,219 @@
+@import "tailwindcss";
+
+:root {
+  --bg-obsidian: #08090D;
+  --surface-obsidian: #10131C;
+  --surface-elevated: #161A26;
+  --gold-champagne: #F3D192;
+  --gold-primary: #DBA354;
+  --gold-deep: #B57B2E;
+  --ink-ivory: #F5F2EB;
+  --ink-muted: #A9B0C0;
+  --ivory-bg: #FAF8F5;
+  --ivory-ink: #111827;
+  --status-valid: #10B981;
+  --status-pending: #EAB308;
+  --status-error: #EF4444;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-size: 16px;
+}
+
+body {
+  background-color: var(--bg-obsidian);
+  color: var(--ink-ivory);
+  font-family: "Noto Sans Armenian", "Segoe UI", "Sylfaen", system-ui, -apple-system, sans-serif;
+  font-size: 18px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+.font-serif-armenian {
+  font-family: "Noto Serif Armenian", "Sylfaen", Georgia, serif;
+}
+
+/* Hexora գլխավոր ոսկեգույն գործողության կոճակ (CTA) */
+.btn-brand {
+  background: linear-gradient(135deg, #ECC074 0%, #D49944 52%, #BC802D 100%);
+  color: #090A0E;
+  min-height: 54px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border-radius: 15px;
+  border: 1px solid rgba(255, 236, 196, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 230, 0.5),
+    0 10px 28px -10px rgba(219, 163, 84, 0.55);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.2s ease;
+}
+
+.btn-brand:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  filter: brightness(1.05);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 238, 0.6),
+    0 16px 34px -10px rgba(219, 163, 84, 0.68);
+}
+
+.btn-brand:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.btn-brand:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Երկրորդական մուգ օբսիդիանային ապակե կոճակ */
+.btn-secondary-dark {
+  background: rgba(255, 255, 255, 0.035);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #F5F2EB;
+  border: 1px solid rgba(219, 163, 84, 0.28);
+  min-height: 54px;
+  font-size: 17px;
+  font-weight: 600;
+  border-radius: 15px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.btn-secondary-dark:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: rgba(219, 163, 84, 0.09);
+  border-color: rgba(243, 209, 146, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(243, 209, 146, 0.14),
+    0 12px 26px -14px rgba(219, 163, 84, 0.35);
+}
+
+.btn-secondary-dark:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+/* Պրեմիում մուգ օբսիդիանային ապակե քարտ (Glassmorphism) */
+.obsidian-glass {
+  background: linear-gradient(
+    180deg,
+    rgba(24, 27, 38, 0.92) 0%,
+    rgba(14, 16, 23, 0.97) 100%
+  );
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(219, 163, 84, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(243, 209, 146, 0.16),
+    0 28px 70px -24px rgba(0, 0, 0, 0.85);
+}
+
+.obsidian-subcard {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.obsidian-subcard:hover {
+  border-color: rgba(219, 163, 84, 0.32);
+  background: rgba(219, 163, 84, 0.04);
+}
+
+/* Ոսկեգույն մետաղական տեքստի շեշտ */
+.text-gold-gradient {
+  background: linear-gradient(135deg, #F6DCAA 0%, #DBA354 55%, #C68A38 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Տաք փղոսկրագույն քարտ՝ հրավիրատոմսի և անցագրի թեմաների համար */
+.ivory-card {
+  background-color: #FAF8F5;
+  color: #111827;
+  border: 1.5px solid rgba(219, 163, 84, 0.55);
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.55);
+}
+
+/* Հարթ բացման միկրո-անիմացիաներ */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes panelSwap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-panel-swap {
+  animation: panelSwap 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Տպագրության ռեժիմ՝ մուտքի օրվա սեղանների ցուցակի համար (window.print) */
+.print-only-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-sheet {
+    display: block !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .print-table-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
