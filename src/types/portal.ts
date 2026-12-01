@@ -171,3 +171,41 @@ export interface AdminBookingView extends BookingPass {
   slot_label: string | null;
   total_amount_amd: number;
 }
+
+export interface AdminUserEventSummary {
+  id: string;
+  title: string;
+  slug: string;
+  manage_token: string;
+  manage_pin?: string;
+  mode: EventMode;
+  created_at: string;
+}
+
+export interface AdminUserParticipationSummary {
+  booking_id: string;
+  event_title: string;
+  event_slug: string;
+  order_code: string;
+  pass_code: string;
+  rsvp_status: RsvpStatus;
+  payment_status: PaymentStatus;
+  pass_status: PassStatus;
+  table_number: string | null;
+  seat_number: string | null;
+  created_at: string;
+}
+
+export interface AdminUserRecord {
+  id: string;
+  role: "organizer" | "guest";
+  name: string;
+  contact: string;
+  phone: string;
+  email: string;
+  branch_track?: OrganizerTrack;
+  telegram_target?: string;
+  created_at: string;
+  events: AdminUserEventSummary[];
+  participations: AdminUserParticipationSummary[];
+}

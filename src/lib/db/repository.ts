@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import {
   AdminBookingView,
+  AdminUserRecord,
   BookingPass,
   EventCategory,
   EventMode,
@@ -2956,4 +2957,182 @@ export async function updateGuestPassDetails(
   writeLocalStore(store);
 
   return getPublicPassByCode(normalized, { includeSeating: true });
+}
+
+function splitPhoneAndEmail(contact: string): { phone: string; email: string } {
+  const clean = (contact || "").trim();
+  if (!clean) return { phone: "", email: "" };
+  if (clean.includes("@") && !clean.startsWith("@")) {
+    return { phone: "", email: clean };
+  }
+  if (clean.startsWith("@")) {
+    return { phone: "", email: "" };
+  }
+  return { phone: clean, email: "" };
+}
+
+function buildAdminUserRecords(
+  organizers: Organizer[],
+  events: PortalEvent[],
+  bookings: BookingPass[]
+): AdminUserRecord[] {
+  const eventById = new Map(events.map((e) => [e.id, e]));
+  const eventsByOrgId = new Map<string, PortalEvent[]>();
+  for (const ev of events) {
+    if (ev.organizer_id) {
+      const list = eventsByOrgId.get(ev.organizer_id) || [];
+      list.push(ev);
+      eventsByOrgId.set(ev.organizer_id, list);
+    }
+  }
+
+  const organizerByNormalizedContact = new Map<string, AdminUserRecord>();
+  const records: AdminUserRecord[] = [];
+
+  for (const org of organizers) {
+    const { phone, email } = splitPhoneAndEmail(org.contact);
+    const orgEvents = (eventsByOrgId.get(org.id) || [])
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      )
+      .map((ev) => ({
+        id: ev.id,
+        title: ev.title,
+        slug: ev.slug,
+        manage_token: ev.manage_token,
+        manage_pin: ev.manage_pin || "",
+        mode: ev.mode,
+        created_at: ev.created_at,
+      }));
+
+    const rec: AdminUserRecord = {
+      id: `org:${org.id}`,
+      role: "organizer",
+      name: org.name,
+      contact: org.contact,
+      phone,
+      email,
+      branch_track: org.branch_track,
+      telegram_target: org.telegram_target || "",
+      created_at: org.created_at,
+      events: orgEvents,
+      participations: [],
+    };
+    records.push(rec);
+    const norm = normalizeOrganizerContact(org.contact);
+    if (norm) {
+      organizerByNormalizedContact.set(norm, rec);
+    }
+  }
+
+  // Բոլոր գրանցված հյուրերը/մասնակիցները՝ խմբավորված ըստ կոնտակտի կամ անուն+միջոցառման
+  const guestMap = new Map<string, AdminUserRecord>();
+
+  for (const bk of bookings) {
+    const ev = eventById.get(bk.event_id);
+    const participation = {
+      booking_id: bk.id,
+      event_title: ev?.title || "Անհայտ միջոցառում",
+      event_slug: ev?.slug || "",
+      order_code: bk.order_code,
+      pass_code: bk.pass_code,
+      rsvp_status: bk.rsvp_status,
+      payment_status: bk.payment_status,
+      pass_status: bk.pass_status,
+      table_number: bk.table_number ?? null,
+      seat_number: bk.seat_number ?? null,
+      created_at: bk.created_at,
+    };
+
+    const normContact = bk.guest_contact?.trim()
+      ? normalizeOrganizerContact(bk.guest_contact)
+      : "";
+
+    // Եթե այս կոնտակտով արդեն կա գրանցված կազմակերպիչ, կցում ենք նաև իր մասնակցություններին
+    if (normContact && organizerByNormalizedContact.has(normContact)) {
+      organizerByNormalizedContact.get(normContact)!.participations.push(participation);
+      continue;
+    }
+
+    const guestKey = normContact
+      ? `c:${normContact}`
+      : `n:${bk.guest_name.trim().toLowerCase()}:${bk.group_code || bk.id}`;
+
+    const existing = guestMap.get(guestKey);
+    if (existing) {
+      existing.participations.push(participation);
+      if (
+        new Date(bk.created_at).getTime() <
+        new Date(existing.created_at).getTime()
+      ) {
+        existing.created_at = bk.created_at;
+      }
+    } else {
+      const { phone, email } = splitPhoneAndEmail(bk.guest_contact || "");
+      const rec: AdminUserRecord = {
+        id: `guest:${bk.id}`,
+        role: "guest",
+        name: bk.guest_name,
+        contact: bk.guest_contact || "",
+        phone,
+        email,
+        telegram_target: bk.guest_contact?.trim().startsWith("@")
+          ? bk.guest_contact.trim()
+          : "",
+        created_at: bk.created_at,
+        events: [],
+        participations: [participation],
+      };
+      guestMap.set(guestKey, rec);
+    }
+  }
+
+  const allRecords = [...records, ...Array.from(guestMap.values())];
+  allRecords.sort(
+    (a, b) =>
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+  return allRecords;
+}
+
+export async function listAdminUsers(): Promise<AdminUserRecord[]> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const [orgRes, evRes, bkRes] = await Promise.all([
+      pool.query("select * from public.organizers order by created_at desc"),
+      pool.query("select * from public.events order by created_at desc"),
+      pool.query("select * from public.bookings_passes order by created_at desc"),
+    ]);
+    return buildAdminUserRecords(
+      orgRes.rows.map(mapPgOrganizer),
+      evRes.rows.map(mapPgEvent),
+      bkRes.rows.map(mapPgBooking)
+    );
+  }
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseServerClient()!;
+    const [{ data: orgs }, { data: events }, { data: bookings }] =
+      await Promise.all([
+        sb.from("organizers").select("*").order("created_at", { ascending: false }),
+        sb.from("events").select("*").order("created_at", { ascending: false }),
+        sb
+          .from("bookings_passes")
+          .select("*")
+          .order("created_at", { ascending: false }),
+      ]);
+    return buildAdminUserRecords(
+      (orgs || []) as Organizer[],
+      (events || []) as PortalEvent[],
+      (bookings || []) as BookingPass[]
+    );
+  }
+
+  const store = readLocalStore();
+  return buildAdminUserRecords(
+    store.organizers,
+    store.events,
+    store.bookings_passes
+  );
 }

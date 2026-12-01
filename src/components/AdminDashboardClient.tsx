@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   FileImage,
@@ -15,15 +16,19 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  Mail,
   MapPin,
+  Phone,
   Plus,
   QrCode,
   RefreshCw,
   ScanLine,
+  Search,
   ShieldCheck,
   Sparkles,
   Ticket,
   Trash2,
+  UserCheck,
   Users,
   X,
   XCircle,
@@ -31,8 +36,10 @@ import {
 import { BrandMark } from "@/components/BrandMark";
 import { QrScannerPanel } from "@/components/QrScannerPanel";
 import { HexoraSignatureBar } from "@/components/SiteFooter";
+import { VenueAutocompleteInput } from "@/components/VenueAutocompleteInput";
 import {
   AdminBookingView,
+  AdminUserRecord,
   EventMode,
   EventThemePreset,
   EventWithAvailability,
@@ -46,7 +53,7 @@ import {
   formatArmenianTime,
 } from "@/lib/format";
 
-type AdminTab = "events" | "guests" | "scanner";
+type AdminTab = "events" | "guests" | "users" | "scanner";
 
 interface SlotDraft {
   slot_label: string;
@@ -66,12 +73,14 @@ export function AdminDashboardClient({
   initialAuthenticated,
   initialEvents,
   initialBookings,
+  initialUsers,
   supabaseEnabled,
   telegramEnabled,
 }: {
   initialAuthenticated: boolean;
   initialEvents: EventWithAvailability[];
   initialBookings: AdminBookingView[];
+  initialUsers: AdminUserRecord[];
   supabaseEnabled: boolean;
   telegramEnabled: boolean;
 }) {
@@ -88,6 +97,12 @@ export function AdminDashboardClient({
   const [activeTab, setActiveTab] = useState<AdminTab>("events");
   const [events, setEvents] = useState<EventWithAvailability[]>(initialEvents);
   const [bookings, setBookings] = useState<AdminBookingView[]>(initialBookings);
+  const [users, setUsers] = useState<AdminUserRecord[]>(initialUsers);
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState<
+    "all" | "organizer" | "guest"
+  >("all");
+  const [copiedUserKey, setCopiedUserKey] = useState<string | null>(null);
   const [selectedEventFilter, setSelectedEventFilter] = useState<string>("all");
   const [refreshing, setRefreshing] = useState(false);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
@@ -134,14 +149,20 @@ export function AdminDashboardClient({
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [evRes, bkRes] = await Promise.all([
+      const [evRes, bkRes, usRes] = await Promise.all([
         fetch("/api/events?scope=admin", { cache: "no-store" }),
         fetch("/api/bookings", { cache: "no-store" }),
+        fetch("/api/admin/users", { cache: "no-store" }),
       ]);
-      if (evRes.status === 401 || bkRes.status === 401) {
+      if (
+        evRes.status === 401 ||
+        bkRes.status === 401 ||
+        usRes.status === 401
+      ) {
         setAuthenticated(false);
         setEvents([]);
         setBookings([]);
+        setUsers([]);
         return;
       }
       if (evRes.ok) {
@@ -151,6 +172,10 @@ export function AdminDashboardClient({
       if (bkRes.ok) {
         const bkData = await bkRes.json();
         if (bkData.bookings) setBookings(bkData.bookings);
+      }
+      if (usRes.ok) {
+        const usData = await usRes.json();
+        if (usData.users) setUsers(usData.users);
       }
     } finally {
       setRefreshing(false);
@@ -191,6 +216,7 @@ export function AdminDashboardClient({
     setAuthenticated(false);
     setEvents([]);
     setBookings([]);
+    setUsers([]);
   }
 
   async function handleCopyEventLink(event: EventWithAvailability) {
@@ -405,6 +431,120 @@ export function AdminDashboardClient({
     };
   }, [filteredBookings, events, selectedEventFilter]);
 
+  const userStats = useMemo(() => {
+    const organizers = users.filter((u) => u.role === "organizer").length;
+    const guests = users.filter((u) => u.role === "guest").length;
+    return {
+      total: users.length,
+      organizers,
+      guests,
+    };
+  }, [users]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (userRoleFilter !== "all" && u.role !== userRoleFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        u.name,
+        u.phone,
+        u.email,
+        u.contact,
+        u.telegram_target || "",
+        ...u.events.flatMap((ev) => [ev.title, ev.slug, ev.manage_pin || ""]),
+        ...u.participations.flatMap((p) => [p.event_title, p.order_code]),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [users, userSearch, userRoleFilter]);
+
+  async function handleCopyUserValue(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedUserKey(key);
+      setTimeout(() => setCopiedUserKey(null), 2200);
+    } catch {
+      // ignore
+    }
+  }
+
+  function handleExportUsersCsv() {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const escapeCell = (val: string) =>
+      `"${String(val || "").replace(/"/g, '""')}"`;
+
+    const headers = [
+      "Դեր",
+      "Անուն",
+      "Հեռախոսահամար",
+      "Էլ․ փոստ",
+      "Telegram",
+      "Ուղղություն",
+      "Ստեղծած միջոցառումներ (Հղում / PIN)",
+      "Մասնակցություններ",
+      "Գրանցման ամսաթիվ",
+    ];
+
+    const rows = filteredUsers.map((u) => {
+      const roleLabel =
+        u.role === "organizer" ? "Կազմակերպիչ" : "Հյուր / Մասնակից";
+      const trackLabel =
+        u.branch_track === "personal_celebrations"
+          ? "Անձնական տոներ"
+          : u.branch_track === "events_slots"
+          ? "Միջոցառումներ"
+          : "";
+      const eventsText = u.events
+        .map(
+          (ev) =>
+            `${ev.title} (${origin}/e/${ev.slug}${
+              ev.manage_pin ? ` • PIN: ${ev.manage_pin}` : ""
+            })`
+        )
+        .join(" | ");
+      const participationsText = u.participations
+        .map(
+          (p) =>
+            `${p.event_title} (#${p.order_code}${
+              p.table_number ? ` • ${p.table_number}` : ""
+            }${p.seat_number ? ` / ${p.seat_number}` : ""})`
+        )
+        .join(" | ");
+      const registeredAt = u.created_at
+        ? `${formatArmenianDate(u.created_at)} ${formatArmenianTime(u.created_at)}`
+        : "";
+
+      return [
+        roleLabel,
+        u.name,
+        u.phone || (!u.email ? u.contact : ""),
+        u.email,
+        u.telegram_target || "",
+        trackLabel,
+        eventsText,
+        participationsText,
+        registeredAt,
+      ]
+        .map(escapeCell)
+        .join(",");
+    });
+
+    const csv = "\uFEFF" + [headers.map(escapeCell).join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `hexora-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   // ԿԱԶՄԱԿԵՐՊՉԻ ՊԱՇՏՊԱՆՎԱԾ ՄՈՒՏՔ (Փակ է կողմնակի այցելուների համար)
   if (!authenticated) {
     return (
@@ -591,31 +731,31 @@ export function AdminDashboardClient({
           </div>
         </div>
 
-        {/* 3 Հիմնական ներդիրներ */}
-        <div className="mb-7 grid grid-cols-1 gap-2.5 rounded-2xl border border-[#DBA354]/20 bg-[#10131C]/90 p-2 sm:grid-cols-3">
+        {/* 4 Հիմնական ներդիրներ */}
+        <div className="mb-7 grid grid-cols-1 gap-2.5 rounded-2xl border border-[#DBA354]/20 bg-[#10131C]/90 p-2 sm:grid-cols-2 lg:grid-cols-4">
           <button
             type="button"
             onClick={() => setActiveTab("events")}
-            className={`flex min-h-[54px] items-center justify-center gap-2.5 rounded-xl px-4 text-[17px] font-bold transition-all duration-200 cursor-pointer ${
+            className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-3.5 text-[16px] font-bold transition-all duration-200 cursor-pointer ${
               activeTab === "events"
                 ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
                 : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
             }`}
           >
-            <Calendar className="h-5 w-5" />
-            <span>Իմ իրադարձությունները</span>
+            <Calendar className="h-5 w-5 shrink-0" />
+            <span>Իրադարձություններ</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("guests")}
-            className={`flex min-h-[54px] items-center justify-center gap-2.5 rounded-xl px-4 text-[17px] font-bold transition-all duration-200 cursor-pointer ${
+            className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-3.5 text-[16px] font-bold transition-all duration-200 cursor-pointer ${
               activeTab === "guests"
                 ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
                 : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
             }`}
           >
-            <Users className="h-5 w-5" />
+            <Users className="h-5 w-5 shrink-0" />
             <span>Հյուրեր և Սեղաններ</span>
             {stats.pendingPayments > 0 && (
               <span className="rounded-full bg-[#090A0E]/85 px-2.5 py-0.5 text-[13px] font-extrabold text-[#F3D192]">
@@ -626,14 +766,36 @@ export function AdminDashboardClient({
 
           <button
             type="button"
+            onClick={() => setActiveTab("users")}
+            className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-3.5 text-[16px] font-bold transition-all duration-200 cursor-pointer ${
+              activeTab === "users"
+                ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+            }`}
+          >
+            <UserCheck className="h-5 w-5 shrink-0" />
+            <span>Օգտատերեր</span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[13px] font-extrabold ${
+                activeTab === "users"
+                  ? "bg-[#090A0E]/85 text-[#F3D192]"
+                  : "bg-white/10 text-[#F3D192]"
+              }`}
+            >
+              {users.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("scanner")}
-            className={`flex min-h-[54px] items-center justify-center gap-2.5 rounded-xl px-4 text-[17px] font-bold transition-all duration-200 cursor-pointer ${
+            className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-3.5 text-[16px] font-bold transition-all duration-200 cursor-pointer ${
               activeTab === "scanner"
                 ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
                 : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
             }`}
           >
-            <ScanLine className="h-5 w-5" />
+            <ScanLine className="h-5 w-5 shrink-0" />
             <span>Մուտքի Ստուգում (QR)</span>
           </button>
         </div>
@@ -812,14 +974,17 @@ export function AdminDashboardClient({
                     <label className="block text-[16px] font-semibold text-slate-200">
                       Վայրը / Հասցեն
                     </label>
-                    <input
-                      type="text"
-                      required
-                      value={locationName}
-                      onChange={(e) => setLocationName(e.target.value)}
-                      placeholder="Օրինակ՝ Դվին Հոլլ, Պարոնյան 40, Երևան"
-                      className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
-                    />
+                    <div className="mt-1.5">
+                      <VenueAutocompleteInput
+                        required
+                        value={locationName}
+                        onChange={setLocationName}
+                        onSelectMapUrl={(url) => {
+                          if (!mapUrl.trim()) setMapUrl(url);
+                        }}
+                        placeholder="Որոնեք սրահ կամ հասցե (օր․՝ Դվին Հոլլ, Պարոնյան 40)..."
+                      />
+                    </div>
                   </div>
 
                   <div>
@@ -1509,7 +1674,372 @@ export function AdminDashboardClient({
           </div>
         )}
 
-        {/* ՆԵՐԴԻՐ 3 — ՄՈՒՏՔԻ ՍՏՈՒԳՈՒՄ (QR ՍԿԱՆԵՐ) */}
+        {/* ՆԵՐԴԻՐ 3 — ՀԱՐԹԱԿԻ ԲՈԼՈՐ ԳՐԱՆՑՎԱԾ ՕԳՏԱՏԵՐԵՐԸ ԵՎ ԿԱԶՄԱԿԵՐՊԻՉՆԵՐԸ */}
+        {activeTab === "users" && (
+          <div className="space-y-6">
+            {/* Ամփոփ ցուցանիշներ */}
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <div className="rounded-2xl border border-[#DBA354]/25 bg-[#121622] p-5">
+                <p className="text-[14px] text-slate-400">
+                  Ընդհանուր օգտատերեր
+                </p>
+                <p className="mt-1 text-[32px] font-extrabold text-[#FAF6EE]">
+                  {userStats.total}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-[#DBA354]/25 bg-[#121622] p-5">
+                <p className="text-[14px] text-slate-400">Կազմակերպիչներ</p>
+                <p className="mt-1 text-[32px] font-extrabold text-[#E8BA6B]">
+                  {userStats.organizers}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-[#10B981]/25 bg-[#121622] p-5">
+                <p className="text-[14px] text-slate-400">
+                  Հյուրեր / Մասնակիցներ
+                </p>
+                <p className="mt-1 text-[32px] font-extrabold text-[#34D399]">
+                  {userStats.guests}
+                </p>
+              </div>
+            </div>
+
+            {/* Որոնում, դերի ֆիլտր և Excel արտահանում */}
+            <div className="rounded-3xl border border-white/10 bg-[#121622] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#DBA354]" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Որոնել անունով, հեռախոսով, էլ․ փոստով, միջոցառումով կամ PIN-ով..."
+                    className="min-h-[50px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] pl-11 pr-10 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                  />
+                  {userSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setUserSearch("")}
+                      className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
+                      aria-label="Մաքրել որոնումը"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleExportUsersCsv}
+                  disabled={filteredUsers.length === 0}
+                  className="btn-brand inline-flex min-h-[50px] items-center justify-center gap-2 px-5 text-[15px] cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Ներբեռնել ցուցակը (Excel)</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      {
+                        id: "all",
+                        label: `Բոլորը (${userStats.total})`,
+                      },
+                      {
+                        id: "organizer",
+                        label: `Կազմակերպիչներ (${userStats.organizers})`,
+                      },
+                      {
+                        id: "guest",
+                        label: `Հյուրեր (${userStats.guests})`,
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setUserRoleFilter(item.id)}
+                      className={`min-h-[42px] rounded-xl border px-4 text-[14px] font-bold transition cursor-pointer ${
+                        userRoleFilter === item.id
+                          ? "border-[#E8BA6B] bg-[#DBA354]/20 text-[#F3D192]"
+                          : "border-white/15 bg-[#0B0D13] text-slate-300 hover:border-[#DBA354]/50"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <p className="text-[14px] text-slate-400">
+                  Ցուցադրված՝{" "}
+                  <strong className="text-white">{filteredUsers.length}</strong>{" "}
+                  օգտատեր
+                </p>
+              </div>
+            </div>
+
+            {filteredUsers.length === 0 ? (
+              <div className="rounded-3xl border border-white/10 bg-[#121622] p-10 text-center text-[17px] text-slate-300">
+                Որոնման արդյունքներով օգտատեր չի գտնվել։
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredUsers.map((user) => {
+                  const isOrganizer = user.role === "organizer";
+                  const phoneDisplay =
+                    user.phone || (!user.email ? user.contact : "");
+
+                  return (
+                    <article
+                      key={user.id}
+                      className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-6 space-y-4"
+                    >
+                      {/* Վերնագիր՝ անուն, դեր, ուղղություն, գրանցման ամսաթիվ */}
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-[20px] font-bold text-[#FAF6EE] break-words">
+                              {user.name}
+                            </h3>
+                            <span
+                              className={`inline-flex items-center rounded-full px-3 py-1 text-[13px] font-bold ${
+                                isOrganizer
+                                  ? "border border-[#DBA354]/45 bg-[#DBA354]/15 text-[#F3D192]"
+                                  : "border border-[#10B981]/35 bg-[#10B981]/15 text-[#34D399]"
+                              }`}
+                            >
+                              {isOrganizer
+                                ? "Կազմակերպիչ"
+                                : "Հյուր / Մասնակից"}
+                            </span>
+                            {user.branch_track && (
+                              <span className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-[12px] font-semibold text-slate-300">
+                                {user.branch_track === "personal_celebrations"
+                                  ? "Անձնական տոներ"
+                                  : "Միջոցառումներ"}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Կոնտակտային տվյալներ */}
+                          <div className="flex flex-wrap items-center gap-2.5 text-[15px] text-slate-200">
+                            {phoneDisplay && (
+                              <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B0D13] px-3 py-1.5">
+                                <Phone className="h-4 w-4 text-[#E8BA6B]" />
+                                <span className="break-all">
+                                  {phoneDisplay}
+                                </span>
+                              </span>
+                            )}
+                            {user.email && (
+                              <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B0D13] px-3 py-1.5">
+                                <Mail className="h-4 w-4 text-[#E8BA6B]" />
+                                <span className="break-all">{user.email}</span>
+                              </span>
+                            )}
+                            {user.telegram_target && (
+                              <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B0D13] px-3 py-1.5 text-slate-300">
+                                <span>Telegram՝ {user.telegram_target}</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-[13px] text-slate-400 sm:text-right">
+                          <p>Գրանցման ամսաթիվ</p>
+                          <p className="mt-0.5 font-semibold text-slate-200">
+                            {user.created_at
+                              ? `${formatArmenianDate(
+                                  user.created_at
+                                )} • ${formatArmenianTime(user.created_at)}`
+                              : "—"}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Ստեղծած միջոցառումները */}
+                      {user.events.length > 0 && (
+                        <div className="space-y-2 border-t border-white/10 pt-3.5">
+                          <p className="text-[13px] font-bold uppercase tracking-wider text-[#E8BA6B]">
+                            Ստեղծած միջոցառումներ ({user.events.length})
+                          </p>
+                          <div className="grid gap-2.5 md:grid-cols-2">
+                            {user.events.map((ev) => {
+                              const guestKey = `guest-${ev.id}`;
+                              const manageKey = `manage-${ev.id}`;
+                              const pinKey = `pin-${ev.id}`;
+                              const origin =
+                                typeof window !== "undefined"
+                                  ? window.location.origin
+                                  : "";
+
+                              return (
+                                <div
+                                  key={ev.id}
+                                  className="rounded-2xl border border-[#DBA354]/20 bg-[#0B0D13]/85 p-3.5 space-y-2.5"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <p className="text-[16px] font-bold text-white break-words">
+                                        {ev.title}
+                                      </p>
+                                      <p className="text-[13px] text-slate-400">
+                                        {ev.mode === "invitation"
+                                          ? "Հրավիրատոմս"
+                                          : "Միջոցառում / Սլոթ"}{" "}
+                                        • /e/{ev.slug}
+                                      </p>
+                                    </div>
+                                    <Link
+                                      href={`/e/${ev.slug}`}
+                                      target="_blank"
+                                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
+                                    >
+                                      <ExternalLink className="h-3.5 w-3.5" />
+                                      <span>Բացել</span>
+                                    </Link>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleCopyUserValue(
+                                          guestKey,
+                                          `${origin}/e/${ev.slug}`
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
+                                    >
+                                      {copiedUserKey === guestKey ? (
+                                        <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                                      ) : (
+                                        <Copy className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                                      )}
+                                      <span>
+                                        {copiedUserKey === guestKey
+                                          ? "Պատճենված է"
+                                          : "Հյուրերի հղում"}
+                                      </span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleCopyUserValue(
+                                          manageKey,
+                                          `${origin}/manage/${ev.manage_token}`
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
+                                    >
+                                      {copiedUserKey === manageKey ? (
+                                        <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                                      ) : (
+                                        <KeyRound className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                                      )}
+                                      <span>
+                                        {copiedUserKey === manageKey
+                                          ? "Պատճենված է"
+                                          : "Կառավարման հղում"}
+                                      </span>
+                                    </button>
+
+                                    {ev.manage_pin && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleCopyUserValue(
+                                            pinKey,
+                                            ev.manage_pin || ""
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg border border-[#DBA354]/40 bg-[#DBA354]/12 px-2.5 py-1.5 text-[13px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20 cursor-pointer"
+                                        title="Պատճենել 4-նիշ PIN կոդը"
+                                      >
+                                        <span>
+                                          {copiedUserKey === pinKey
+                                            ? "PIN պատճենված է"
+                                            : `PIN՝ ${ev.manage_pin}`}
+                                        </span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Մասնակցություններ / գրանցումներ */}
+                      {user.participations.length > 0 && (
+                        <div className="space-y-2 border-t border-white/10 pt-3.5">
+                          <p className="text-[13px] font-bold uppercase tracking-wider text-[#34D399]">
+                            Մասնակցություններ ({user.participations.length})
+                          </p>
+                          <div className="grid gap-2.5 md:grid-cols-2">
+                            {user.participations.map((p) => (
+                              <div
+                                key={p.booking_id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D13]/85 px-3.5 py-2.5 text-[14px]"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-bold text-white break-words">
+                                    {p.event_title}
+                                  </p>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-400">
+                                    <span className="font-bold text-[#E8BA6B]">
+                                      #{p.order_code}
+                                    </span>
+                                    {p.table_number && (
+                                      <span>
+                                        • {p.table_number}
+                                        {p.seat_number
+                                          ? ` / ${p.seat_number}`
+                                          : ""}
+                                      </span>
+                                    )}
+                                    <span>
+                                      •{" "}
+                                      {p.rsvp_status === "declined"
+                                        ? "Չի կարող գալ"
+                                        : p.pass_status === "used"
+                                        ? "Մուտք է գործել"
+                                        : p.payment_status === "pending"
+                                        ? "Սպասում է վճարման"
+                                        : p.payment_status === "rejected"
+                                        ? "Մերժված"
+                                        : "Հաստատված"}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {p.rsvp_status === "attending" && (
+                                  <Link
+                                    href={`/p/${p.pass_code}`}
+                                    target="_blank"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
+                                  >
+                                    <QrCode className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                                    <span>QR</span>
+                                  </Link>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ՆԵՐԴԻՐ 4 — ՄՈՒՏՔԻ ՍՏՈՒԳՈՒՄ (QR ՍԿԱՆԵՐ) */}
         {activeTab === "scanner" && (
           <QrScannerPanel onCheckedIn={refreshAll} />
         )}

@@ -49,6 +49,7 @@ import { InvitationPreviewCard } from "@/components/InvitationPreviewCard";
 import { PhoneInputWithCountry } from "@/components/PhoneInputWithCountry";
 import { QrScannerPanel } from "@/components/QrScannerPanel";
 import { HexoraSignatureBar } from "@/components/SiteFooter";
+import { VenueAutocompleteInput } from "@/components/VenueAutocompleteInput";
 import {
   AdminBookingView,
   EventCategory,
@@ -3705,14 +3706,13 @@ export function OrganizerWorkspaceClient({
 
                       <div className="sm:col-span-2">
                         <label className="block text-[15.5px] font-semibold text-[#E8EAF0]">
-                          Վայրը / Հասցեն *
+                          Վայրը / Հասցեն * (որոնեք կամ գրեք ձեռքով)
                         </label>
-                        <input
-                          type="text"
+                        <VenueAutocompleteInput
                           required
                           value={locationName}
-                          onChange={(e) => {
-                            setLocationName(e.target.value);
+                          onChange={(val) => {
+                            setLocationName(val);
                             if (createFieldErrors.locationName) {
                               setCreateFieldErrors((p) => ({
                                 ...p,
@@ -3720,12 +3720,13 @@ export function OrganizerWorkspaceClient({
                               }));
                             }
                           }}
+                          onSelectMapUrl={(url) => {
+                            if (!mapUrl.trim()) {
+                              setMapUrl(url);
+                            }
+                          }}
                           placeholder={selectedCategoryConfig.locationPlaceholder}
-                          className={`mt-1.5 min-h-[52px] w-full rounded-2xl border bg-[#0B0D14] px-4 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none ${
-                            createFieldErrors.locationName
-                              ? "border-[#EF4444]"
-                              : "border-white/15"
-                          }`}
+                          hasError={Boolean(createFieldErrors.locationName)}
                         />
                         {createFieldErrors.locationName && (
                           <p className="mt-1.5 text-[13.5px] font-semibold text-[#FCA5A5]">

@@ -1,5 +1,9 @@
 import { Suspense } from "react";
-import { listAdminBookings, listAdminEvents } from "@/lib/db/repository";
+import {
+  listAdminBookings,
+  listAdminEvents,
+  listAdminUsers,
+} from "@/lib/db/repository";
 import { isAdminServerAuthenticated } from "@/lib/admin-auth";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { isPostgresConfigured } from "@/lib/db/postgres";
@@ -12,9 +16,13 @@ export default async function AdminPage() {
   const authenticated = await isAdminServerAuthenticated();
 
   // Անվտանգություն․ մինչև մուտքի հաստատումը հյուրերի ցանկն ու փակ հրավերները երբեք չեն ուղարկվում բրաուզեր
-  const [events, bookings] = authenticated
-    ? await Promise.all([listAdminEvents(), listAdminBookings()])
-    : [[], []];
+  const [events, bookings, users] = authenticated
+    ? await Promise.all([
+        listAdminEvents(),
+        listAdminBookings(),
+        listAdminUsers(),
+      ])
+    : [[], [], []];
 
   return (
     <Suspense
@@ -28,6 +36,7 @@ export default async function AdminPage() {
         initialAuthenticated={authenticated}
         initialEvents={events}
         initialBookings={bookings}
+        initialUsers={users}
         supabaseEnabled={isPostgresConfigured() || isSupabaseConfigured()}
         telegramEnabled={isTelegramConfigured()}
       />
