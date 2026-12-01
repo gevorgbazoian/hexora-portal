@@ -115,9 +115,11 @@ export function PassCardClient({
   const [savingCode, setSavingCode] = useState<string | null>(null);
   const [sharedCode, setSharedCode] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [clientOrigin, setClientOrigin] = useState("");
 
   useEffect(() => {
     setNowMs(Date.now());
+    setClientOrigin(window.location.origin);
   }, []);
 
   const visiblePasses: PublicPassItem[] = singleOnly
@@ -336,9 +338,7 @@ export function PassCardClient({
   }
 
   function buildIndividualPassUrl(item: PublicPassItem): string {
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : "";
-    return `${origin}/p/${item.pass_code}?single=1`;
+    return `${clientOrigin}/p/${item.pass_code}?single=1`;
   }
 
   function buildShareText(item: PublicPassItem): string {

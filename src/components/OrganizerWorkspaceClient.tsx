@@ -132,12 +132,11 @@ export function OrganizerWorkspaceClient({
   const initialCreateMode = parseCreateMode(searchParams.get("create"));
 
   // Կազմակերպչի մուտքի / գրանցման վիճակ (/organizer ռեժիմում)
+  // Միշտ սկսում ենք «Մուտք» ներդիրից, որ գրանցված օգտատիրոջը երբեք նորից չստիպի գրանցվել
   const [organizer, setOrganizer] = useState<PublicOrganizer | null>(
     initialOrganizer
   );
-  const [authTab, setAuthTab] = useState<"login" | "register">(
-    initialCreateMode ? "register" : "login"
-  );
+  const [authTab, setAuthTab] = useState<"login" | "register">("login");
   const [authName, setAuthName] = useState("");
   const [authContactMode, setAuthContactMode] = useState<"phone" | "email">("phone");
   const [authContact, setAuthContact] = useState("");
@@ -352,9 +351,11 @@ export function OrganizerWorkspaceClient({
   const [eventDatePart, setEventDatePart] = useState("");
   const [eventTimePart, setEventTimePart] = useState("18:00");
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [clientOrigin, setClientOrigin] = useState("");
 
   useEffect(() => {
     setNowMs(Date.now());
+    setClientOrigin(window.location.origin);
     setEventDatePart((prev) => {
       if (prev) return prev;
       const d = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
@@ -812,7 +813,7 @@ export function OrganizerWorkspaceClient({
   }
 
   function getOrigin(): string {
-    return typeof window !== "undefined" ? window.location.origin : "";
+    return clientOrigin;
   }
 
   function buildGuestUrl(customGuestName?: string): string {
@@ -970,6 +971,19 @@ export function OrganizerWorkspaceClient({
 
       const loggedInOrg = data.organizer as PublicOrganizer;
       setOrganizer(loggedInOrg);
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            "hexora_guest_profile",
+            JSON.stringify({
+              guestName: loggedInOrg.name,
+              guestContact: loggedInOrg.contact,
+            })
+          );
+        }
+      } catch {
+        // ignore storage errors
+      }
       const targetMode: EventMode =
         initialCreateMode ??
         (loggedInOrg.branch_track === "events_slots"
@@ -1599,14 +1613,52 @@ export function OrganizerWorkspaceClient({
                 </>
               )}
             </button>
+
+            <p className="text-center text-[14.5px] text-slate-300">
+              {authTab === "login" ? (
+                <>
+                  Դեռ հաշիվ չունե՞ք․{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab("register");
+                      setAuthError(null);
+                    }}
+                    className="font-bold text-[#F3D192] hover:underline cursor-pointer"
+                  >
+                    Գրանցվել հիմա
+                  </button>
+                </>
+              ) : (
+                <>
+                  Արդեն գրանցվա՞ծ եք․{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab("login");
+                      setAuthError(null);
+                    }}
+                    className="font-bold text-[#F3D192] hover:underline cursor-pointer"
+                  >
+                    Մուտք գործել
+                  </button>
+                </>
+              )}
+            </p>
           </form>
 
-          <div className="mt-6 border-t border-white/10 pt-4 text-center">
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 text-[15px]">
             <Link
               href="/"
-              className="text-[16px] font-medium text-slate-400 hover:text-white"
+              className="font-medium text-slate-400 hover:text-white"
             >
-              ← Վերադառնալ գլխավոր էջ
+              ← Գլխավոր էջ
+            </Link>
+            <Link
+              href="/profile"
+              className="font-semibold text-[#F3D192] hover:underline"
+            >
+              Իմ պրոֆիլը →
             </Link>
           </div>
         </div>

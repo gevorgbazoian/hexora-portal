@@ -15,6 +15,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { HeroInteractiveCard } from "@/components/HeroInteractiveCard";
 import { SiteFooter } from "@/components/SiteFooter";
 import { listHomepageEvents } from "@/lib/db/repository";
+import { getCurrentOrganizerIdServer } from "@/lib/organizer-auth";
 import {
   formatAmd,
   formatArmenianDate,
@@ -24,7 +25,11 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const visibleEvents = await listHomepageEvents();
+  const [visibleEvents, currentOrganizerId] = await Promise.all([
+    listHomepageEvents(),
+    getCurrentOrganizerIdServer(),
+  ]);
+  const isLoggedIn = Boolean(currentOrganizerId);
 
   const sampleInvitation = visibleEvents.find((e) => e.mode === "invitation");
   const sampleTicket = visibleEvents.find((e) => e.mode === "ticket_slot");
@@ -57,7 +62,12 @@ export default async function HomePage() {
               className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/[0.09] px-2.5 text-[12.5px] font-semibold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/18 sm:min-h-[46px] sm:px-4 sm:text-[15px]"
               aria-label="Իմ պրոֆիլը"
             >
-              <User className="h-3.5 w-3.5 shrink-0 text-[#E8BA6B] sm:h-4 sm:w-4" />
+              <span className="relative inline-flex shrink-0">
+                <User className="h-3.5 w-3.5 text-[#E8BA6B] sm:h-4 sm:w-4" />
+                {isLoggedIn && (
+                  <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#10B981] ring-1 ring-[#08090D]" />
+                )}
+              </span>
               <span className="sm:hidden">Պրոֆիլ</span>
               <span className="hidden sm:inline">Իմ պրոֆիլը</span>
             </Link>
@@ -65,8 +75,17 @@ export default async function HomePage() {
               href="/organizer"
               className="btn-secondary-dark inline-flex !min-h-[38px] items-center justify-center whitespace-nowrap !rounded-xl px-2.5 !text-[12.5px] sm:!min-h-[46px] sm:!rounded-[15px] sm:px-5 sm:!text-[15.5px]"
             >
-              <span className="sm:hidden">Կաբինետ</span>
-              <span className="hidden sm:inline">Իմ կաբինետը</span>
+              {isLoggedIn ? (
+                <>
+                  <span className="sm:hidden">Կաբինետ</span>
+                  <span className="hidden sm:inline">Իմ կաբինետը</span>
+                </>
+              ) : (
+                <>
+                  <span className="sm:hidden">Մուտք</span>
+                  <span className="hidden sm:inline">Մուտք / Կաբինետ</span>
+                </>
+              )}
             </Link>
           </div>
         </div>

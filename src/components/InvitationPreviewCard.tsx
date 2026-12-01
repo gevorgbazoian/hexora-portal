@@ -42,7 +42,11 @@ export function InvitationPreviewCard({
     locationName.trim() ||
     catConfig.locationPlaceholder.replace(/^Օրինակ՝\s*/i, "");
 
-  const parsedDate = eventDate ? new Date(eventDate) : null;
+  const normalizedEventDate =
+    eventDate && !/[zZ]|[+-]\d{2}:\d{2}$/.test(eventDate)
+      ? `${eventDate}+04:00`
+      : eventDate;
+  const parsedDate = normalizedEventDate ? new Date(normalizedEventDate) : null;
   const validDate =
     parsedDate && !Number.isNaN(parsedDate.getTime())
       ? parsedDate.toISOString()

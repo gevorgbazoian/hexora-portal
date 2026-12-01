@@ -11,6 +11,7 @@ import {
   Edit3,
   ExternalLink,
   KeyRound,
+  LogOut,
   Mail,
   MapPin,
   Phone,
@@ -23,6 +24,7 @@ import {
   Ticket,
   User,
   UserCheck,
+  UserPlus,
   X,
 } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
@@ -30,8 +32,11 @@ import { PhoneInputWithCountry } from "@/components/PhoneInputWithCountry";
 import { HexoraSignatureBar } from "@/components/SiteFooter";
 import {
   AdminUserEventSummary,
+  OrganizerTrack,
+  PublicOrganizer,
   UserProfileSnapshot,
 } from "@/types/portal";
+import { validateOrganizerContactInput } from "@/lib/contact-validation";
 import { formatArmenianDate, formatArmenianTime } from "@/lib/format";
 
 const GUEST_PROFILE_STORAGE_KEY = "hexora_guest_profile";
@@ -132,7 +137,22 @@ export function UserProfileClient({
     SavedManageLinkItem[]
   >([]);
   const [devicePassCodes, setDevicePassCodes] = useState<string[]>([]);
+  const [clientOrigin, setClientOrigin] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Միասնական Մուտք / Գրանցում վիճակ (հեռախոսահամար + 4-նիշ PIN)
+  const [authTab, setAuthTab] = useState<"login" | "register">("login");
+  const [authName, setAuthName] = useState("");
+  const [authContactMode, setAuthContactMode] = useState<"phone" | "email">(
+    "phone"
+  );
+  const [authContact, setAuthContact] = useState("");
+  const [authPin, setAuthPin] = useState("");
+  const [authTrack, setAuthTrack] = useState<OrganizerTrack>(
+    "personal_celebrations"
+  );
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false);
@@ -182,6 +202,7 @@ export function UserProfileClient({
   }, []);
 
   useEffect(() => {
+    setClientOrigin(window.location.origin);
     const savedGuest = readLocalGuestProfile();
     const savedCodes = readLocalPassCodes();
     const savedLinks = readLocalManageLinks();
@@ -189,6 +210,16 @@ export function UserProfileClient({
     setLocalContact(savedGuest.guestContact);
     setDevicePassCodes(savedCodes);
     setLocalManageLinks(savedLinks);
+    if (savedGuest.guestName) setAuthName((prev) => prev || savedGuest.guestName);
+    if (savedGuest.guestContact) {
+      setAuthContact((prev) => prev || savedGuest.guestContact);
+      if (
+        savedGuest.guestContact.includes("@") &&
+        !savedGuest.guestContact.startsWith("@")
+      ) {
+        setAuthContactMode("email");
+      }
+    }
     if (savedCodes.length > 0 || initialProfile.role === "organizer") {
       syncFromServer(savedCodes);
     }
@@ -350,6 +381,80 @@ export function UserProfileClient({
     }
   }
 
+  async function handleProfileAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError(null);
+
+    if (authTab === "register" && authName.trim().length < 2) {
+      setAuthError("Խնդրում ենք մուտքագրել Ձեր անուն-ազգանունը։");
+      return;
+    }
+
+    const contactCheck = validateOrganizerContactInput(authContact);
+    if (!contactCheck.valid) {
+      setAuthError(
+        contactCheck.error || "Խնդրում ենք նշել ճիշտ հեռախոսահամար կամ էլ․ փոստ։"
+      );
+      return;
+    }
+
+    if (!/^\d{4}$/.test(authPin.trim())) {
+      setAuthError("PIN կոդը պետք է կազմված լինի ճիշտ 4 թվանշանից (օր․՝ 2580)։");
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      const res = await fetch("/api/organizer/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: authTab,
+          name: authTab === "register" ? authName.trim() : undefined,
+          contact: contactCheck.formatted,
+          branch_track: authTab === "register" ? authTrack : undefined,
+          password: authPin.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || "Սխալ տվյալներ։ Ստուգեք համարը և 4-նիշ PIN-ը։");
+        return;
+      }
+
+      const org = data.organizer as PublicOrganizer;
+      setAuthPin("");
+      setLocalName(org.name);
+      setLocalContact(org.contact);
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            GUEST_PROFILE_STORAGE_KEY,
+            JSON.stringify({ guestName: org.name, guestContact: org.contact })
+          );
+        }
+      } catch {
+        // ignore
+      }
+      await syncFromServer(allPassCodes);
+      setSaveSuccess(
+        authTab === "register"
+          ? "Ձեր հաշիվը ստեղծվեց․ այժմ կարող եք կառավարել Ձեր պրոֆիլն ու կաբինետը։"
+          : "Բարի վերադարձ․ Դուք մուտք գործեցիք Ձեր պրոֆիլ և կաբինետ։"
+      );
+    } catch {
+      setAuthError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleProfileLogout() {
+    await fetch("/api/organizer/auth", { method: "DELETE" });
+    setSaveSuccess(null);
+    await syncFromServer(devicePassCodes);
+  }
+
   async function handleLookupSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLookupMessage(null);
@@ -469,9 +574,20 @@ export function UserProfileClient({
               <span className="sm:hidden">Կաբինետ</span>
               <span className="hidden sm:inline">Իմ կաբինետը</span>
             </Link>
+            {profile.role === "organizer" && (
+              <button
+                type="button"
+                onClick={handleProfileLogout}
+                className="inline-flex h-9 sm:h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-2.5 sm:px-3.5 text-[13px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
+                title="Ելք հաշվից"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">Ելք</span>
+              </button>
+            )}
             <Link
               href="/"
-              className="hidden sm:inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#121622] px-3.5 text-[14px] font-medium text-slate-200 hover:border-[#E8BA6B]"
+              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#121622] px-3.5 text-[14px] font-medium text-slate-200 hover:border-[#E8BA6B]"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Գլխավոր</span>
@@ -509,6 +625,199 @@ export function UserProfileClient({
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#34D399]" />
             <span>{saveSuccess}</span>
           </div>
+        )}
+
+        {/* Միասնական Մուտք / Գրանցում քարտ՝ եթե օգտատերը դեռ մուտք գործած չէ */}
+        {profile.role !== "organizer" && (
+          <section className="rounded-3xl border border-[#DBA354]/40 bg-[#121622] p-5 sm:p-7 shadow-xl space-y-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
+                  Մուտք կամ Գրանցում
+                </h2>
+                <p className="mt-1 text-[14.5px] text-slate-300">
+                  Մուտք գործեք Ձեր հեռախոսահամարով և 4-նիշ PIN կոդով՝ տեսնելու
+                  Ձեր կազմակերպած առիթները, կաբինետը և բոլոր QR անցագրերը։
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#DBA354]/25 bg-[#0B0D13] p-1 sm:w-64 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab("login");
+                    setAuthError(null);
+                  }}
+                  className={`min-h-[42px] rounded-xl text-[14.5px] font-bold transition cursor-pointer ${
+                    authTab === "login"
+                      ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E]"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  Մուտք
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab("register");
+                    setAuthError(null);
+                  }}
+                  className={`min-h-[42px] rounded-xl text-[14.5px] font-bold transition cursor-pointer ${
+                    authTab === "register"
+                      ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E]"
+                      : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  Գրանցում
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={handleProfileAuthSubmit} className="space-y-4">
+              {authTab === "register" && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[14.5px] font-semibold text-slate-200">
+                      Ձեր անուն-ազգանունը
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={authName}
+                      onChange={(e) => setAuthName(e.target.value)}
+                      placeholder="Օրինակ՝ Արամ Սարգսյան"
+                      className="mt-1.5 min-h-[50px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16.5px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[14.5px] font-semibold text-slate-200">
+                      Ուղղություն
+                    </label>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAuthTrack("personal_celebrations")}
+                        className={`min-h-[50px] rounded-2xl border px-3 text-[13.5px] font-bold transition cursor-pointer ${
+                          authTrack === "personal_celebrations"
+                            ? "border-[#E8BA6B] bg-[#DBA354]/20 text-[#F3D192]"
+                            : "border-white/15 bg-[#0B0D13] text-slate-300"
+                        }`}
+                      >
+                        Անձնական տոներ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAuthTrack("events_slots")}
+                        className={`min-h-[50px] rounded-2xl border px-3 text-[13.5px] font-bold transition cursor-pointer ${
+                          authTrack === "events_slots"
+                            ? "border-[#E8BA6B] bg-[#DBA354]/20 text-[#F3D192]"
+                            : "border-white/15 bg-[#0B0D13] text-slate-300"
+                        }`}
+                      >
+                        Միջոցառումներ
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[14.5px] font-semibold text-slate-200">
+                      {authContactMode === "phone"
+                        ? "Հեռախոսահամար"
+                        : "Էլ․ փոստ"}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthContactMode((m) =>
+                          m === "phone" ? "email" : "phone"
+                        );
+                        setAuthContact("");
+                      }}
+                      className="text-[12.5px] font-semibold text-[#E8BA6B] hover:underline cursor-pointer"
+                    >
+                      {authContactMode === "phone"
+                        ? "Էլ․ փոստով"
+                        : "Հեռախոսահամարով"}
+                    </button>
+                  </div>
+                  <div className="mt-1.5">
+                    {authContactMode === "phone" ? (
+                      <PhoneInputWithCountry
+                        required
+                        compact
+                        value={authContact}
+                        onChange={setAuthContact}
+                      />
+                    ) : (
+                      <input
+                        type="email"
+                        required
+                        value={authContact}
+                        onChange={(e) => setAuthContact(e.target.value)}
+                        placeholder="name@example.com"
+                        className="min-h-[50px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16.5px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[14.5px] font-semibold text-slate-200">
+                    4-նիշ PIN կոդ (միայն թվանշաններ)
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    pattern="\d{4}"
+                    maxLength={4}
+                    required
+                    value={authPin}
+                    onChange={(e) =>
+                      setAuthPin(e.target.value.replace(/\D/g, "").slice(0, 4))
+                    }
+                    placeholder="Օրինակ՝ 2580"
+                    className="mt-1.5 min-h-[50px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[19px] font-bold tracking-[0.25em] text-white placeholder:tracking-normal placeholder:font-normal placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {authError && (
+                <div className="rounded-2xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-[14.5px] text-[#FCA5A5]">
+                  {authError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="btn-brand inline-flex min-h-[48px] items-center justify-center gap-2 px-6 text-[15px] cursor-pointer"
+                >
+                  {authTab === "login" ? (
+                    <>
+                      <KeyRound className="h-4 w-4" />
+                      <span>
+                        {authLoading
+                          ? "Մուտք..."
+                          : "Մուտք իմ պրոֆիլ և կաբինետ"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus className="h-4 w-4" />
+                      <span>
+                        {authLoading ? "Ստեղծվում է..." : "Գրանցվել"}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </section>
         )}
 
         {/* Անձնական պրոֆիլի հիմնական քարտ + Edit */}
@@ -596,14 +905,29 @@ export function UserProfileClient({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={openEditMode}
-                className="btn-brand inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 px-5 text-[15px] cursor-pointer"
-              >
-                <Edit3 className="h-4 w-4" />
-                <span>Խմբագրել տվյալները</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                {profile.role === "organizer" && (
+                  <Link
+                    href="/organizer"
+                    className="btn-brand inline-flex min-h-[48px] items-center justify-center gap-2 px-5 text-[15px]"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    <span>Անցնել իմ կաբինետ</span>
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={openEditMode}
+                  className={`${
+                    profile.role === "organizer"
+                      ? "btn-secondary-dark"
+                      : "btn-brand"
+                  } inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 px-5 text-[15px] cursor-pointer`}
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Խմբագրել տվյալները</span>
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSaveProfile} className="space-y-4">
@@ -861,8 +1185,6 @@ export function UserProfileClient({
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {mergedCreatedEvents.map((ev) => {
-                const origin =
-                  typeof window !== "undefined" ? window.location.origin : "";
                 const guestKey = `ev-guest-${ev.id}`;
                 const pinKey = `ev-pin-${ev.id}`;
                 return (
@@ -900,7 +1222,7 @@ export function UserProfileClient({
                       <button
                         type="button"
                         onClick={() =>
-                          handleCopy(guestKey, `${origin}/e/${ev.slug}`)
+                          handleCopy(guestKey, `${clientOrigin}/e/${ev.slug}`)
                         }
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-3 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
                       >

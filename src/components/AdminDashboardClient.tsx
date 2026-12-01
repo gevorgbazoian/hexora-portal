@@ -130,9 +130,11 @@ export function AdminDashboardClient({
   const [description, setDescription] = useState("");
   const [eventDate, setEventDate] = useState("");
   const [nowMs, setNowMs] = useState<number | null>(null);
+  const [clientOrigin, setClientOrigin] = useState("");
 
   useEffect(() => {
     setNowMs(Date.now());
+    setClientOrigin(window.location.origin);
     setEventDate((prev) => {
       if (prev) return prev;
       const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -861,10 +863,6 @@ export function AdminDashboardClient({
               ) : (
                 <div className="space-y-2.5">
                   {selectedUserProfile.events.map((ev) => {
-                    const origin =
-                      typeof window !== "undefined"
-                        ? window.location.origin
-                        : "";
                     const guestKey = `modal-guest-${ev.id}`;
                     const manageKey = `modal-manage-${ev.id}`;
                     const pinKey = `modal-pin-${ev.id}`;
@@ -902,7 +900,7 @@ export function AdminDashboardClient({
                             onClick={() =>
                               handleCopyUserValue(
                                 guestKey,
-                                `${origin}/e/${ev.slug}`
+                                `${clientOrigin}/e/${ev.slug}`
                               )
                             }
                             className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
@@ -933,7 +931,7 @@ export function AdminDashboardClient({
                             onClick={() =>
                               handleCopyUserValue(
                                 manageKey,
-                                `${origin}/manage/${ev.manage_token}`
+                                `${clientOrigin}/manage/${ev.manage_token}`
                               )
                             }
                             className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
