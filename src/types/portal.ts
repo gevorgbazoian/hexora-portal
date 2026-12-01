@@ -69,7 +69,10 @@ export interface PortalEvent {
   is_public: boolean;
   is_demo: boolean;
   total_capacity: number;
+  tables_count?: number;
+  table_names?: string[];
   table_capacity: number;
+  allow_multi_guest?: boolean;
   price_amd: number;
   service_fee_amd: number;
   payment_details: string;

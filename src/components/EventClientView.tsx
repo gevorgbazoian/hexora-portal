@@ -134,7 +134,12 @@ export function EventClientView({
   const [editFeedback, setEditFeedback] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
-  const guestsCount = guestsPreset === 4 ? extraGuestsCount : guestsPreset;
+  const allowMultiGuest = event.allow_multi_guest !== false;
+  const guestsCount = !allowMultiGuest
+    ? 1
+    : guestsPreset === 4
+    ? extraGuestsCount
+    : guestsPreset;
   const isInvitation = event.mode === "invitation";
 
   function persistGuestProfile(name: string, contact: string) {
@@ -555,14 +560,14 @@ export function EventClientView({
           slot_id: isInvitation ? null : selectedSlotId,
           guest_name: guestName.trim(),
           companion_names:
-            rsvpStatus === "declined"
+            rsvpStatus === "declined" || !allowMultiGuest
               ? []
               : Array.from(
                   { length: Math.max(0, guestsCount - 1) },
                   (_, idx) => (companionNames[idx] || "").trim()
                 ),
           guest_contact: guestContact.trim(),
-          guests_count: rsvpStatus === "declined" ? 1 : guestsCount,
+          guests_count: rsvpStatus === "declined" || !allowMultiGuest ? 1 : guestsCount,
           rsvp_status: isInvitation ? rsvpStatus : "attending",
           wish_text: wishText.trim(),
         }),
@@ -961,26 +966,34 @@ export function EventClientView({
 
             <ArmenianOrnament color={theme.ogBorder} className="mt-4" />
 
-            {(event.dress_code?.trim() || event.age_restriction?.trim()) && (
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                {event.dress_code?.trim() && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[14px] font-semibold ${theme.badgeClass}`}
-                  >
-                    <Shirt className="h-4 w-4 shrink-0" />
-                    <span>Dress code՝ {event.dress_code.trim()}</span>
-                  </span>
-                )}
-                {event.age_restriction?.trim() && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[14px] font-bold ${theme.badgeClass}`}
-                  >
-                    <ShieldAlert className="h-4 w-4 shrink-0" />
-                    <span>Տարիքային սահմանափակում՝ {event.age_restriction.trim()}</span>
-                  </span>
-                )}
-              </div>
-            )}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[13.5px] font-bold ${theme.badgeClass}`}
+              >
+                <Users className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {allowMultiGuest
+                    ? "Թույլատրվում է 1-ից ավելի անցագիր (+1 / ընտանիքով)"
+                    : "1 հոգանոց հրավեր (միայն 1 անցագիր)"}
+                </span>
+              </span>
+              {event.dress_code?.trim() && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[13.5px] font-semibold ${theme.badgeClass}`}
+                >
+                  <Shirt className="h-3.5 w-3.5 shrink-0" />
+                  <span>Dress code՝ {event.dress_code.trim()}</span>
+                </span>
+              )}
+              {event.age_restriction?.trim() && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[13.5px] font-bold ${theme.badgeClass}`}
+                >
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                  <span>Տարիք՝ {event.age_restriction.trim()}</span>
+                </span>
+              )}
+            </div>
 
             {invitedGuestName?.trim() && (
               <p
@@ -1522,14 +1535,23 @@ export function EventClientView({
                   {isInvitation || event.slots.length > 0 ? "2" : "1"}
                 </span>
                 <p className={`text-[18.5px] font-bold ${theme.headingText}`}>
-                  {!isInvitation || rsvpStatus === "attending"
+                  {(!isInvitation || rsvpStatus === "attending") && allowMultiGuest
                     ? "Քանի հոգով եք գալու և Ձեր անունները"
                     : "Ձեր անունը և ազգանունը"}
                 </p>
               </div>
 
-              {/* Հյուրերի քանակ՝ ընտանիքով կամ խմբով (+1 / +2 հյուր) */}
-              {(!isInvitation || rsvpStatus === "attending") && (
+              {/* 1 հոգանոց հրավերի հստակ տեղեկացում կամ ընտանիքով (+1 / +2) ընտրություն */}
+              {(!isInvitation || rsvpStatus === "attending") && !allowMultiGuest && (
+                <div className={`rounded-2xl px-4 py-3 text-[15px] font-semibold ${theme.innerBox}`}>
+                  <span className={theme.accentText}>1 հոգանոց հրավեր․</span>{" "}
+                  <span className={theme.bodyText}>
+                    այս հրավիրատոմսով հնարավոր է ստանալ միայն 1 անհատական QR անցագիր։
+                  </span>
+                </div>
+              )}
+
+              {(!isInvitation || rsvpStatus === "attending") && allowMultiGuest && (
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label
@@ -1652,6 +1674,7 @@ export function EventClientView({
 
               {/* Մնացած հյուրերի անունները՝ յուրաքանչյուրին իր անվանական QR անցագրի համար */}
               {(!isInvitation || rsvpStatus === "attending") &&
+                allowMultiGuest &&
                 guestsCount > 1 && (
                   <div
                     className={`space-y-3.5 rounded-2xl p-4.5 sm:p-5 animate-fade-up ${theme.innerBox}`}

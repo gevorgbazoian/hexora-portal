@@ -28,8 +28,19 @@ export async function PATCH(
 
   const body = await req.json();
   await updateEventSettings(id, {
+    tables_count:
+      body.tables_count !== undefined ? Number(body.tables_count) : undefined,
+    table_names: Array.isArray(body.table_names) ? body.table_names : undefined,
+    remove_table_name:
+      typeof body.remove_table_name === "string"
+        ? body.remove_table_name
+        : undefined,
     table_capacity:
       body.table_capacity !== undefined ? Number(body.table_capacity) : undefined,
+    allow_multi_guest:
+      body.allow_multi_guest !== undefined
+        ? Boolean(body.allow_multi_guest)
+        : undefined,
     theme_preset: body.theme_preset,
     payment_details:
       body.payment_details !== undefined

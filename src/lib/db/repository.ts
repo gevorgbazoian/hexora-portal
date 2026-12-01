@@ -327,7 +327,10 @@ export interface CreateEventInput {
   map_url?: string;
   is_public?: boolean;
   total_capacity: number;
+  tables_count?: number;
+  table_names?: string[];
   table_capacity?: number;
+  allow_multi_guest?: boolean;
   price_amd?: number;
   service_fee_amd?: number;
   payment_details?: string;
@@ -377,6 +380,16 @@ export async function createEvent(
     1,
     Math.min(50, Math.floor(Number(input.table_capacity) || 10))
   );
+  const tablesCount =
+    input.tables_count !== undefined
+      ? Math.max(0, Math.min(200, Math.floor(Number(input.tables_count))))
+      : Math.max(1, Math.min(200, Math.ceil(effectiveCapacity / tableCapacity)));
+  const tableNames =
+    Array.isArray(input.table_names) && input.table_names.length > 0
+      ? input.table_names.map((n) => String(n).trim()).filter(Boolean)
+      : Array.from({ length: tablesCount }, (_, i) => `Սեղան № ${i + 1}`);
+  const allowMultiGuest =
+    input.allow_multi_guest === undefined ? true : Boolean(input.allow_multi_guest);
   const slug = createCleanSlug(input.title);
   const manageToken = generateManageToken();
   const managePin = String(crypto.randomInt(1000, 10000));
@@ -390,11 +403,12 @@ export async function createEvent(
         id, owner_id, organizer_id, manage_token, manage_pin, slug, mode,
         event_category, dress_code, age_restriction, theme_preset,
         title, description, event_date, location_name, map_url,
-        is_public, is_demo, total_capacity, table_capacity,
+        is_public, is_demo, total_capacity, tables_count, table_names,
+        table_capacity, allow_multi_guest,
         price_amd, service_fee_amd, payment_details, organizer_telegram,
         schedule_items, created_at
       ) values (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25::jsonb,$26
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22,$23,$24,$25,$26,$27,$28::jsonb,$29
       ) returning *`,
       [
         id,
@@ -416,7 +430,10 @@ export async function createEvent(
         isPublic,
         false,
         effectiveCapacity,
+        tablesCount,
+        JSON.stringify(tableNames),
         tableCapacity,
+        allowMultiGuest,
         priceAmd,
         serviceFeeAmd,
         (input.payment_details || "").trim(),
@@ -464,7 +481,10 @@ export async function createEvent(
         is_public: isPublic,
         is_demo: false,
         total_capacity: effectiveCapacity,
+        tables_count: tablesCount,
+        table_names: tableNames,
         table_capacity: tableCapacity,
+        allow_multi_guest: allowMultiGuest,
         price_amd: priceAmd,
         service_fee_amd: serviceFeeAmd,
         payment_details: (input.payment_details || "").trim(),
@@ -517,7 +537,10 @@ export async function createEvent(
     is_public: isPublic,
     is_demo: false,
     total_capacity: effectiveCapacity,
+    tables_count: tablesCount,
+    table_names: tableNames,
     table_capacity: tableCapacity,
+    allow_multi_guest: allowMultiGuest,
     price_amd: priceAmd,
     service_fee_amd: serviceFeeAmd,
     payment_details: (input.payment_details || "").trim(),
@@ -605,6 +628,18 @@ export async function createBooking(input: CreateBookingInput): Promise<{
     rsvpStatus === "declined"
       ? 1
       : Math.max(1, Math.min(20, Math.floor(input.guests_count || 1)));
+
+  // 1 հոգանոց հրավերի խիստ ստուգում սերվերի մակարդակով
+  if (
+    event.allow_multi_guest === false &&
+    rsvpStatus === "attending" &&
+    (requestedCount > 1 ||
+      (input.companion_names || []).some((n) => String(n || "").trim().length > 0))
+  ) {
+    throw new Error(
+      "Այս հրավիրատոմսը 1 հոգանոց է․ թույլատրվում է ստանալ միայն 1 անցագիր։"
+    );
+  }
 
   let chosenSlotId: string | null = input.slot_id || null;
 
@@ -2190,9 +2225,13 @@ export async function registerOrganizer(input: {
     throw new Error("Խնդրում ենք ընտրել Ձեր գործունեության ուղղությունը։");
   }
 
-  if (!cleanName || !normalizedContact || input.password.length < 4) {
+  if (!cleanName || !normalizedContact) {
+    throw new Error("Խնդրում ենք լրացնել Ձեր անունը և հեռախոսահամարը/էլ․ փոստը։");
+  }
+
+  if (!/^\d{4}$/.test(input.password)) {
     throw new Error(
-      "Խնդրում ենք լրացնել անունը, կապի տվյալը և առնվազն 4 նիշանոց գաղտնաբառ կամ PIN։"
+      "PIN կոդը պետք է բաղկացած լինի ճիշտ 4 թվանշանից (օր․՝ 2580)։"
     );
   }
 
@@ -2558,18 +2597,37 @@ export async function getEventWorkspaceByManageToken(token: string): Promise<{
 export async function updateEventSettings(
   eventId: string,
   updates: {
+    tables_count?: number;
+    table_names?: string[];
+    remove_table_name?: string;
     table_capacity?: number;
+    allow_multi_guest?: boolean;
     theme_preset?: EventThemePreset;
     payment_details?: string;
     organizer_telegram?: string;
   }
 ): Promise<boolean> {
   const cleanUpdates: Partial<PortalEvent> = {};
+  if (updates.tables_count !== undefined) {
+    cleanUpdates.tables_count = Math.max(
+      0,
+      Math.min(200, Math.floor(updates.tables_count))
+    );
+  }
+  if (updates.table_names !== undefined) {
+    cleanUpdates.table_names = updates.table_names
+      .map((n) => String(n).trim())
+      .filter(Boolean);
+    cleanUpdates.tables_count = cleanUpdates.table_names.length;
+  }
   if (updates.table_capacity !== undefined) {
     cleanUpdates.table_capacity = Math.max(
       1,
       Math.min(50, Math.floor(updates.table_capacity))
     );
+  }
+  if (updates.allow_multi_guest !== undefined) {
+    cleanUpdates.allow_multi_guest = Boolean(updates.allow_multi_guest);
   }
   if (updates.theme_preset !== undefined) {
     cleanUpdates.theme_preset = sanitizeThemePreset(updates.theme_preset);
@@ -2581,16 +2639,39 @@ export async function updateEventSettings(
     cleanUpdates.organizer_telegram = updates.organizer_telegram.trim();
   }
 
-  if (Object.keys(cleanUpdates).length === 0) return true;
+  const removeTableName = updates.remove_table_name?.trim() || "";
+
+  if (Object.keys(cleanUpdates).length === 0 && !removeTableName) return true;
 
   if (isPostgresConfigured()) {
     const pool = await ensurePostgresReady();
+    if (removeTableName) {
+      await pool.query(
+        `update public.bookings_passes
+         set table_number = null, seat_number = null
+         where event_id = $1 and trim(coalesce(table_number, '')) = $2`,
+        [eventId, removeTableName]
+      );
+    }
+
     const sets: string[] = [];
     const values: unknown[] = [];
     let i = 1;
+    if (cleanUpdates.tables_count !== undefined) {
+      sets.push(`tables_count = $${i++}`);
+      values.push(cleanUpdates.tables_count);
+    }
+    if (cleanUpdates.table_names !== undefined) {
+      sets.push(`table_names = $${i++}::jsonb`);
+      values.push(JSON.stringify(cleanUpdates.table_names));
+    }
     if (cleanUpdates.table_capacity !== undefined) {
       sets.push(`table_capacity = $${i++}`);
       values.push(cleanUpdates.table_capacity);
+    }
+    if (cleanUpdates.allow_multi_guest !== undefined) {
+      sets.push(`allow_multi_guest = $${i++}`);
+      values.push(cleanUpdates.allow_multi_guest);
     }
     if (cleanUpdates.theme_preset !== undefined) {
       sets.push(`theme_preset = $${i++}`);
@@ -2604,6 +2685,7 @@ export async function updateEventSettings(
       sets.push(`organizer_telegram = $${i++}`);
       values.push(cleanUpdates.organizer_telegram);
     }
+    if (sets.length === 0) return true;
     values.push(eventId);
     const res = await pool.query(
       `update public.events set ${sets.join(", ")} where id = $${i}`,
@@ -2614,6 +2696,14 @@ export async function updateEventSettings(
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
+    if (removeTableName) {
+      await sb
+        .from("bookings_passes")
+        .update({ table_number: null, seat_number: null })
+        .eq("event_id", eventId)
+        .eq("table_number", removeTableName);
+    }
+    if (Object.keys(cleanUpdates).length === 0) return true;
     const { error } = await sb
       .from("events")
       .update(cleanUpdates)
@@ -2624,6 +2714,13 @@ export async function updateEventSettings(
   const store = readLocalStore();
   const idx = store.events.findIndex((e) => e.id === eventId);
   if (idx === -1) return false;
+  if (removeTableName) {
+    store.bookings_passes = store.bookings_passes.map((b) =>
+      b.event_id === eventId && (b.table_number || "").trim() === removeTableName
+        ? { ...b, table_number: null, seat_number: null }
+        : b
+    );
+  }
   store.events[idx] = { ...store.events[idx], ...cleanUpdates };
   writeLocalStore(store);
   return true;

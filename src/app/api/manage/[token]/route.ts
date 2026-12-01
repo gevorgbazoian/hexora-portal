@@ -40,18 +40,35 @@ export async function PATCH(
 
   const body = await req.json();
 
-  // Միջոցառման կարգավորումների թարմացում (սեղանի տեղեր, ոճ, վճարման տվյալներ, Telegram)
+  // Միջոցառման կարգավորումների թարմացում (սեղաններ, տեղեր, 1 հոգանոց/բազմահյուր, ոճ, վճարման տվյալներ, Telegram)
   if (
     !body.booking_id &&
-    (body.table_capacity !== undefined ||
+    (body.tables_count !== undefined ||
+      body.table_names !== undefined ||
+      body.remove_table_name !== undefined ||
+      body.table_capacity !== undefined ||
+      body.allow_multi_guest !== undefined ||
       body.theme_preset !== undefined ||
       body.payment_details !== undefined ||
       body.organizer_telegram !== undefined)
   ) {
     await updateEventSettings(workspace.event.id, {
+      tables_count:
+        body.tables_count !== undefined ? Number(body.tables_count) : undefined,
+      table_names: Array.isArray(body.table_names)
+        ? body.table_names
+        : undefined,
+      remove_table_name:
+        typeof body.remove_table_name === "string"
+          ? body.remove_table_name
+          : undefined,
       table_capacity:
         body.table_capacity !== undefined
           ? Number(body.table_capacity)
+          : undefined,
+      allow_multi_guest:
+        body.allow_multi_guest !== undefined
+          ? Boolean(body.allow_multi_guest)
           : undefined,
       theme_preset: body.theme_preset,
       payment_details:

@@ -88,7 +88,10 @@ const BOOTSTRAP_STATEMENTS: string[] = [
     is_public boolean not null default false,
     is_demo boolean not null default false,
     total_capacity integer not null default 100 check (total_capacity > 0),
+    tables_count integer not null default 8 check (tables_count >= 0),
+    table_names jsonb not null default '[]'::jsonb,
     table_capacity integer not null default 10 check (table_capacity > 0),
+    allow_multi_guest boolean not null default true,
     price_amd integer not null default 0 check (price_amd >= 0),
     service_fee_amd integer not null default 0 check (service_fee_amd >= 0),
     payment_details text not null default '',
@@ -134,6 +137,9 @@ const BOOTSTRAP_STATEMENTS: string[] = [
   `alter table public.events add column if not exists event_category text not null default 'wedding'`,
   `alter table public.events add column if not exists dress_code text not null default ''`,
   `alter table public.events add column if not exists age_restriction text not null default ''`,
+  `alter table public.events add column if not exists tables_count integer not null default 8`,
+  `alter table public.events add column if not exists table_names jsonb not null default '[]'::jsonb`,
+  `alter table public.events add column if not exists allow_multi_guest boolean not null default true`,
   `alter table public.bookings_passes add column if not exists seat_number text`,
   `create index if not exists idx_bookings_event_id on public.bookings_passes (event_id)`,
   `create index if not exists idx_bookings_slot_id on public.bookings_passes (slot_id)`,
@@ -302,7 +308,21 @@ export function mapPgEvent(row: any): PortalEvent {
     is_public: Boolean(row.is_public),
     is_demo: Boolean(row.is_demo),
     total_capacity: Number(row.total_capacity),
+    tables_count:
+      row.tables_count !== undefined && row.tables_count !== null
+        ? Number(row.tables_count)
+        : Math.max(
+            1,
+            Math.ceil(
+              Number(row.total_capacity || 80) / Number(row.table_capacity || 10)
+            )
+          ),
+    table_names: Array.isArray(row.table_names)
+      ? (row.table_names as string[])
+      : [],
     table_capacity: Number(row.table_capacity || 10),
+    allow_multi_guest:
+      row.allow_multi_guest === undefined ? true : Boolean(row.allow_multi_guest),
     price_amd: Number(row.price_amd || 0),
     service_fee_amd: Number(row.service_fee_amd || 0),
     payment_details: String(row.payment_details || ""),

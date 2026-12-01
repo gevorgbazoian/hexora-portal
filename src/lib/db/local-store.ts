@@ -149,6 +149,23 @@ export function readLocalStore(): LocalDatabaseState {
         next.table_capacity = 10;
         dirty = true;
       }
+      if (next.tables_count === undefined) {
+        next.tables_count =
+          seedMatch?.tables_count ??
+          Math.max(
+            1,
+            Math.ceil((next.total_capacity || 80) / (next.table_capacity || 10))
+          );
+        dirty = true;
+      }
+      if (!Array.isArray(next.table_names)) {
+        next.table_names = [];
+        dirty = true;
+      }
+      if (next.allow_multi_guest === undefined) {
+        next.allow_multi_guest = true;
+        dirty = true;
+      }
       if (!next.theme_preset) {
         next.theme_preset = "classic_aristocratic";
         dirty = true;

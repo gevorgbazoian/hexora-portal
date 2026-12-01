@@ -68,6 +68,13 @@ export async function POST(req: NextRequest) {
       map_url: body.map_url || "",
       is_public: false,
       total_capacity: Number(body.total_capacity) || 80,
+      tables_count:
+        body.tables_count !== undefined ? Number(body.tables_count) : undefined,
+      table_names: Array.isArray(body.table_names) ? body.table_names : undefined,
+      allow_multi_guest:
+        body.allow_multi_guest !== undefined
+          ? Boolean(body.allow_multi_guest)
+          : true,
       price_amd: Number(body.price_amd) || 0,
       service_fee_amd: Number(body.service_fee_amd) || 0,
       payment_details: body.payment_details || "",

@@ -190,9 +190,105 @@ export function OrganizerWorkspaceClient({
     scrollToPageBottom();
   }
 
-  function handleAddTableAndScrollBottom() {
-    setTableCount((c) => c + 1);
-    scrollToPageBottom();
+  async function persistEventSettings(updates: {
+    tables_count?: number;
+    table_names?: string[];
+    remove_table_name?: string;
+    table_capacity?: number;
+    allow_multi_guest?: boolean;
+  }) {
+    if (!activeEvent) return;
+    if (workspaceMode === "manage_token" && manageToken) {
+      await fetch(`/api/manage/${manageToken}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+    } else {
+      await fetch(`/api/organizer/events/${activeEvent.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+    }
+    await refreshWorkspace();
+  }
+
+  function getNextTableLabel(existingNames: string[]): string {
+    let maxNum = 0;
+    for (const name of existingNames) {
+      const m = name.match(/\d+/);
+      if (m) {
+        const n = Number(m[0]);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+    let candidate = maxNum + 1;
+    while (existingNames.includes(`Սեղան № ${candidate}`)) {
+      candidate += 1;
+    }
+    return `Սեղան № ${candidate}`;
+  }
+
+  async function handleAddTableAndScrollBottom() {
+    if (!activeEvent || savingTablesMeta) return;
+    setSavingTablesMeta(true);
+    try {
+      const currentNames = tableDistribution.tables.map((t) => t.label);
+      const nextNames = [...currentNames, getNextTableLabel(currentNames)];
+      setTableCountInput(String(nextNames.length));
+      await persistEventSettings({
+        table_names: nextNames,
+        tables_count: nextNames.length,
+      });
+      scrollToPageBottom();
+    } finally {
+      setSavingTablesMeta(false);
+    }
+  }
+
+  async function handleApplyTablesCount(nextCount: number) {
+    if (!activeEvent || savingTablesMeta) return;
+    const clamped = Math.max(0, Math.min(100, Math.floor(nextCount)));
+    setSavingTablesMeta(true);
+    try {
+      const currentNames = tableDistribution.tables.map((t) => t.label);
+      let nextNames = [...currentNames];
+      if (clamped > nextNames.length) {
+        while (nextNames.length < clamped) {
+          nextNames.push(getNextTableLabel(nextNames));
+        }
+      } else if (clamped < nextNames.length) {
+        nextNames = nextNames.slice(0, clamped);
+      }
+      setTableCountInput(String(nextNames.length));
+      await persistEventSettings({
+        table_names: nextNames,
+        tables_count: nextNames.length,
+      });
+    } finally {
+      setSavingTablesMeta(false);
+    }
+  }
+
+  async function handleConfirmDeleteTable() {
+    if (!activeEvent || !deleteTableTarget || deletingTable) return;
+    setDeletingTable(true);
+    try {
+      const currentNames = tableDistribution.tables.map((t) => t.label);
+      const nextNames = currentNames.filter(
+        (name) => name !== deleteTableTarget.label
+      );
+      setTableCountInput(String(nextNames.length));
+      await persistEventSettings({
+        remove_table_name: deleteTableTarget.label,
+        table_names: nextNames,
+        tables_count: nextNames.length,
+      });
+      setDeleteTableTarget(null);
+    } finally {
+      setDeletingTable(false);
+    }
   }
 
   // Կիսվելու և անվանական հրավեր-հղման գործիքներ
@@ -201,7 +297,25 @@ export function OrganizerWorkspaceClient({
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
 
   // Սեղանների և աթոռների բաշխում + ֆիլտր
-  const [tableCount, setTableCount] = useState(8);
+  const [tableCountInput, setTableCountInput] = useState<string>(
+    String(
+      initialEvents[0]?.table_names?.length ||
+        initialEvents[0]?.tables_count ||
+        Math.max(
+          1,
+          Math.ceil(
+            (initialEvents[0]?.total_capacity || 80) /
+              (initialEvents[0]?.table_capacity || 10)
+          )
+        )
+    )
+  );
+  const [savingTablesMeta, setSavingTablesMeta] = useState(false);
+  const [deleteTableTarget, setDeleteTableTarget] = useState<{
+    label: string;
+    guestsCount: number;
+  } | null>(null);
+  const [deletingTable, setDeletingTable] = useState(false);
   const [seatingFilter, setSeatingFilter] = useState<
     "all" | "assigned" | "unassigned"
   >("all");
@@ -281,8 +395,12 @@ export function OrganizerWorkspaceClient({
   const [tablesCountInput, setTablesCountInput] = useState("10");
   const [tableCapacityInput, setTableCapacityInput] = useState("10");
   const [totalCapacityInput, setTotalCapacityInput] = useState("100");
+  const [allowMultiGuest, setAllowMultiGuest] = useState<boolean>(true);
   const [priceAmdInput, setPriceAmdInput] = useState("");
   const [serviceFeeAmdInput, setServiceFeeAmdInput] = useState("");
+  const [createFieldErrors, setCreateFieldErrors] = useState<
+    Record<string, string>
+  >({});
   const [themePresetDraft, setThemePresetDraft] = useState<EventThemePreset>(
     defaultNewMode === "invitation" ? "classic_aristocratic" : "evening_night"
   );
@@ -446,7 +564,7 @@ export function OrganizerWorkspaceClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCreateMode, workspaceMode]);
 
-  // Սինխրոնացնում ենք վճարման և Telegram դաշտերը ակտիվ միջոցառումը փոխելիս
+  // Սինխրոնացնում ենք վճարման, Telegram և սեղանների քանակի դաշտերը ակտիվ միջոցառումը փոխելիս
   useEffect(() => {
     if (!activeEvent) return;
     setEditPaymentDetails(
@@ -455,6 +573,19 @@ export function OrganizerWorkspaceClient({
     setEditTelegramTarget(
       activeEvent.organizer_telegram || organizer?.telegram_target || ""
     );
+    const actualTablesCount =
+      activeEvent.table_names && activeEvent.table_names.length > 0
+        ? activeEvent.table_names.length
+        : activeEvent.tables_count !== undefined
+        ? activeEvent.tables_count
+        : Math.max(
+            1,
+            Math.ceil(
+              (activeEvent.total_capacity || 80) /
+                (activeEvent.table_capacity || 10)
+            )
+          );
+    setTableCountInput(String(actualTablesCount));
   }, [activeEvent, organizer?.default_payment_details, organizer?.telegram_target]);
 
   const refreshWorkspace = useCallback(async () => {
@@ -566,8 +697,28 @@ export function OrganizerWorkspaceClient({
     );
 
     const tableNamesSet = new Set<string>();
-    for (let i = 1; i <= tableCount; i++) {
-      tableNamesSet.add(`Սեղան № ${i}`);
+    const hasExplicitTableNames =
+      Array.isArray(activeEvent?.table_names) &&
+      activeEvent.table_names.length > 0;
+
+    if (hasExplicitTableNames) {
+      for (const name of activeEvent!.table_names!) {
+        if (name.trim()) tableNamesSet.add(name.trim());
+      }
+    } else if (activeEvent) {
+      const countFromEvent =
+        activeEvent.tables_count !== undefined
+          ? activeEvent.tables_count
+          : Math.max(
+              1,
+              Math.ceil(
+                (activeEvent.total_capacity || 80) /
+                  (activeEvent.table_capacity || 10)
+              )
+            );
+      for (let i = 1; i <= countFromEvent; i++) {
+        tableNamesSet.add(`Սեղան № ${i}`);
+      }
     }
     for (const b of attendingActive) {
       if (b.table_number?.trim()) {
@@ -603,7 +754,7 @@ export function OrganizerWorkspaceClient({
     ).length;
 
     return { seatsPerTable, tables, unassigned, assignedCount };
-  }, [activeBookings, activeEvent, tableCount]);
+  }, [activeBookings, activeEvent]);
 
   // Ֆիլտրված հյուրերի ցանկ՝ ըստ նստեցման կարգավիճակի
   const filteredGuestBookings = useMemo(() => {
@@ -755,7 +906,12 @@ export function OrganizerWorkspaceClient({
     setAuthError(null);
 
     if (authTab === "register" && !authTrack) {
-      setAuthError("Խնդրում ենք ընտրել Ձեր գործունեության ուղղությունը։");
+      setAuthError("Խնդրում ենք ընտրել՝ Անձնական տոներ կամ Միջոցառումներ։");
+      return;
+    }
+
+    if (authTab === "register" && authName.trim().length < 2) {
+      setAuthError("Խնդրում ենք գրել Ձեր անունը (առնվազն 2 նիշ)։");
       return;
     }
 
@@ -767,6 +923,18 @@ export function OrganizerWorkspaceClient({
         );
         return;
       }
+    }
+
+    if (!authPassword.trim()) {
+      setAuthError("Խնդրում ենք մուտքագրել 4-նիշ PIN կոդը (միայն թվանշաններ)։");
+      return;
+    }
+
+    if (!/^\d{4}$/.test(authPassword)) {
+      setAuthError(
+        "PIN կոդը պետք է բաղկացած լինի ճիշտ 4 թվանշանից (օր․՝ 2580)։"
+      );
+      return;
     }
 
     setAuthLoading(true);
@@ -821,13 +989,72 @@ export function OrganizerWorkspaceClient({
     setBookings([]);
   }
 
+  function validateStep2Fields(): boolean {
+    const errors: Record<string, string> = {};
+
+    if (!title.trim() || title.trim().length < 2) {
+      errors.title =
+        "«Միջոցառման անվանումը» դաշտը պարտադիր է (առնվազն 2 տառ)։";
+    }
+    if (!eventDatePart.trim()) {
+      errors.eventDatePart = "Ընտրեք «Ամսաթիվ» դաշտը (օր / ամիս / տարի)։";
+    }
+    if (!eventTimePart.trim()) {
+      errors.eventTimePart = "Ընտրեք «Սկսման ժամը» դաշտը (ժամ : րոպե)։";
+    }
+    if (!locationName.trim() || locationName.trim().length < 2) {
+      errors.locationName = "«Վայրը / Հասցեն» դաշտը պարտադիր է։";
+    }
+    const tablesNum = Number(tablesCountInput);
+    if (!tablesCountInput.trim() || Number.isNaN(tablesNum) || tablesNum < 1) {
+      errors.tablesCountInput =
+        "Նշեք «Սեղանների քանակ» դաշտը (առնվազն 1 սեղան)։";
+    }
+    const tableCapNum = Number(tableCapacityInput);
+    if (
+      !tableCapacityInput.trim() ||
+      Number.isNaN(tableCapNum) ||
+      tableCapNum < 1 ||
+      tableCapNum > 50
+    ) {
+      errors.tableCapacityInput =
+        "Նշեք «Տեղեր մեկ սեղանում» դաշտը (1-ից 50 տեղ)։";
+    }
+    const totalCapNum = Number(totalCapacityInput);
+    if (!totalCapacityInput.trim() || Number.isNaN(totalCapNum) || totalCapNum < 1) {
+      errors.totalCapacityInput =
+        "Նշեք «Ընդհանուր տեղեր» դաշտը (առնվազն 1 տեղ)։";
+    }
+    if (
+      selectedCategoryConfig.showPricing &&
+      (Number(priceAmdInput) || 0) > 0 &&
+      !paymentDetails.trim()
+    ) {
+      errors.paymentDetails =
+        "Վճարովի միջոցառման համար լրացրեք «Վճարման տվյալներ» դաշտը (Idram կամ քարտ)։";
+    }
+
+    setCreateFieldErrors(errors);
+    const errorList = Object.values(errors);
+    if (errorList.length > 0) {
+      setCreateError(
+        errorList.length === 1
+          ? errorList[0]
+          : `Խնդրում ենք ուղղել նշված դաշտերը (${errorList.length})՝ ${errorList.join(" ")}`
+      );
+      return false;
+    }
+    setCreateError(null);
+    return true;
+  }
+
   async function handleCreateEvent(e: React.FormEvent) {
     e.preventDefault();
     setCreateError(null);
 
-    if (!title.trim() || !locationName.trim() || !eventDate) {
-      setCreateError("Խնդրում ենք լրացնել անվանումը, ամսաթիվը և վայրը։");
+    if (!validateStep2Fields()) {
       setCreateStep(2);
+      scrollToCreateFormTop();
       return;
     }
 
@@ -847,6 +1074,7 @@ export function OrganizerWorkspaceClient({
           : [];
 
       const parsedTotalCap = Math.max(1, Number(totalCapacityInput) || 80);
+      const parsedTablesCount = Math.max(1, Math.min(200, Number(tablesCountInput) || 5));
       const parsedTableCap = Math.max(
         1,
         Math.min(50, Number(tableCapacityInput) || 10)
@@ -878,7 +1106,13 @@ export function OrganizerWorkspaceClient({
           map_url: mapUrl.trim(),
           is_public: false,
           total_capacity: parsedTotalCap,
+          tables_count: parsedTablesCount,
+          table_names: Array.from(
+            { length: parsedTablesCount },
+            (_, i) => `Սեղան № ${i + 1}`
+          ),
           table_capacity: parsedTableCap,
+          allow_multi_guest: allowMultiGuest,
           price_amd: parsedPriceAmd,
           service_fee_amd: parsedFeeAmd,
           payment_details: newMode === "invitation" ? "" : paymentDetails.trim(),
@@ -1176,35 +1410,32 @@ export function OrganizerWorkspaceClient({
           <form onSubmit={handleAuthSubmit} className="mt-6 space-y-4">
             {authTab === "register" && (
               <>
-                {/* Պարտադիր ուղղության ընտրություն */}
+                {/* Պարտադիր տեսակի ընտրություն՝ Անձնական տոներ կամ Միջոցառումներ */}
                 <div className="space-y-2.5">
                   <label className="block text-[16px] font-bold text-[#FAF6EE]">
-                    Ընտրեք Ձեր ուղղությունը{" "}
+                    Ի՞նչ եք կազմակերպում{" "}
                     <span className="text-[#E8BA6B]">*</span>
                   </label>
-                  <div className="grid grid-cols-1 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <button
                       type="button"
                       onClick={() => setAuthTrack("personal_celebrations")}
-                      className={`rounded-2xl border-2 p-4.5 text-left transition-all duration-200 cursor-pointer ${
+                      className={`rounded-2xl border-2 p-4 text-left transition-all duration-200 cursor-pointer ${
                         authTrack === "personal_celebrations"
-                          ? "border-[#E8BA6B] bg-[#DBA354]/[0.13] text-[#FAF6EE] shadow-[inset_0_1px_0_rgba(243,209,146,0.2)]"
+                          ? "border-[#E8BA6B] bg-[#DBA354]/[0.14] text-[#FAF6EE] shadow-[inset_0_1px_0_rgba(243,209,146,0.2)]"
                           : "border-white/[0.12] bg-[#0B0D14]/85 text-[#D4D8E2] hover:border-[#DBA354]/55"
                       }`}
                     >
-                      <div className="flex items-start gap-3.5">
+                      <div className="flex items-start gap-3">
                         <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/14 text-[#ECC074]">
                           <Sparkles className="h-5 w-5" />
                         </div>
                         <div className="space-y-1">
                           <p className="text-[17px] font-bold text-[#FAF6EE]">
-                            Ուղղություն Ա՝ Անձնական Տոներ և Հրավիրատոմսեր
+                            Անձնական տոներ
                           </p>
-                          <p className="text-[14px] leading-relaxed text-[#B8BECB]">
-                            Հարսանիքի, կնունքի, ծննդյան, ատամհատիկի տանտերեր և
-                            հարսանյաց կազմակերպիչներ։ Լռելյայն փակ է, երբեք չի
-                            երևում գլխավոր էջում և հասանելի է միայն եզակի
-                            հղումով։
+                          <p className="text-[13.5px] leading-relaxed text-[#B8BECB]">
+                            Հարսանիք, ծնունդ, կնունք, ատամհատիկ, բանակի քեֆ
                           </p>
                         </div>
                       </div>
@@ -1213,24 +1444,22 @@ export function OrganizerWorkspaceClient({
                     <button
                       type="button"
                       onClick={() => setAuthTrack("events_slots")}
-                      className={`rounded-2xl border-2 p-4.5 text-left transition-all duration-200 cursor-pointer ${
+                      className={`rounded-2xl border-2 p-4 text-left transition-all duration-200 cursor-pointer ${
                         authTrack === "events_slots"
-                          ? "border-[#E8BA6B] bg-[#DBA354]/[0.13] text-[#FAF6EE] shadow-[inset_0_1px_0_rgba(243,209,146,0.2)]"
+                          ? "border-[#E8BA6B] bg-[#DBA354]/[0.14] text-[#FAF6EE] shadow-[inset_0_1px_0_rgba(243,209,146,0.2)]"
                           : "border-white/[0.12] bg-[#0B0D14]/85 text-[#D4D8E2] hover:border-[#DBA354]/55"
                       }`}
                     >
-                      <div className="flex items-start gap-3.5">
+                      <div className="flex items-start gap-3">
                         <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/14 text-[#ECC074]">
                           <Ticket className="h-5 w-5" />
                         </div>
                         <div className="space-y-1">
                           <p className="text-[17px] font-bold text-[#FAF6EE]">
-                            Ուղղություն Բ՝ Միջոցառումներ և Ժամային Սլոթեր
+                            Միջոցառումներ
                           </p>
-                          <p className="text-[14px] leading-relaxed text-[#B8BECB]">
-                            Վորքշոփերի, փակ երեկոների, համերգների, ակումբների և
-                            սրահների կազմակերպիչներ՝ տեղերի ամրագրմամբ և QR
-                            անցագրերով։
+                          <p className="text-[13.5px] leading-relaxed text-[#B8BECB]">
+                            Փակ երեկո, ակումբ, համերգ, կորպորատիվ, վորքշոփ
                           </p>
                         </div>
                       </div>
@@ -1313,17 +1542,26 @@ export function OrganizerWorkspaceClient({
 
             <div>
               <label className="block text-[16px] font-semibold text-slate-200">
-                Գաղտնաբառ կամ PIN կոդ (առնվազն 4 նիշ)
+                4-նիշ PIN կոդ (միայն թվանշաններ)
               </label>
               <input
                 type="password"
+                inputMode="numeric"
+                pattern="\d{4}"
+                maxLength={4}
                 required
-                minLength={4}
                 value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="Մուտքագրեք գաղտնաբառը կամ PIN-ը"
-                className="mt-1.5 min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
+                onChange={(e) =>
+                  setAuthPassword(e.target.value.replace(/\D/g, "").slice(0, 4))
+                }
+                placeholder="Օրինակ՝ 2580"
+                className="mt-1.5 min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[20px] font-bold tracking-[0.25em] text-white placeholder:tracking-normal placeholder:font-normal placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
               />
+              {authPassword.length > 0 && authPassword.length < 4 && (
+                <p className="mt-1 text-[13.5px] font-semibold text-[#E8BA6B]">
+                  Մնացել է լրացնել {4 - authPassword.length} թվանշան
+                </p>
+              )}
             </div>
 
             {authError && (
@@ -1416,6 +1654,58 @@ export function OrganizerWorkspaceClient({
   return (
     <>
     <div className="no-print min-h-screen bg-[#08090D] text-[#F5F2EB] pb-16">
+      {/* Սեղանի ջնջման հաստատման պատուհան («Այո, ջնջել» / «Չեղարկել») */}
+      {deleteTableTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => !deletingTable && setDeleteTableTarget(null)}
+        >
+          <div
+            className="obsidian-glass relative w-full max-w-md overflow-hidden rounded-[26px] border-2 border-[#EF4444]/50 p-6 space-y-4 animate-fade-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-transparent via-[#EF4444] to-transparent" />
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
+                Ջնջե՞լ «{deleteTableTarget.label}»-ը
+              </h3>
+              <button
+                type="button"
+                disabled={deletingTable}
+                onClick={() => setDeleteTableTarget(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                aria-label="Փակել"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-[15.5px] leading-relaxed text-[#C5CBD8]">
+              {deleteTableTarget.guestsCount > 0
+                ? `Այս սեղանում նշանակված է ${deleteTableTarget.guestsCount} հյուր։ Սեղանը ջնջելուց հետո նրանք կտեղափոխվեն «Սեղան չունեցող հյուրեր» բաժին։`
+                : "Վստա՞հ եք, որ ցանկանում եք ջնջել այս սեղանը ցանկից։"}
+            </p>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                disabled={deletingTable}
+                onClick={() => setDeleteTableTarget(null)}
+                className="btn-secondary-dark min-h-[50px] px-4 text-[16px] cursor-pointer"
+              >
+                Չեղարկել
+              </button>
+              <button
+                type="button"
+                disabled={deletingTable}
+                onClick={handleConfirmDeleteTable}
+                className="min-h-[50px] rounded-2xl bg-[#EF4444] px-4 text-[16px] font-bold text-white transition hover:bg-[#DC2626] disabled:opacity-50 cursor-pointer"
+              >
+                {deletingTable ? "Ջնջվում է..." : "Այո, ջնջել"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Կտրոնի նախադիտման պատուհան */}
       {receiptModalUrl && (
         <div
@@ -2547,22 +2837,40 @@ export function OrganizerWorkspaceClient({
               </div>
 
               <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-4 sm:grid-cols-3">
-                <label className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px] font-semibold text-[#D8DCE6]">
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px] font-semibold text-[#D8DCE6]">
                   <span>Սեղանների քանակ</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={String(tableCount)}
-                    onChange={(e) => {
-                      const clean = sanitizePositiveIntInput(e.target.value, {
-                        allowZero: false,
-                        max: 100,
-                      });
-                      if (clean) setTableCount(Number(clean));
-                    }}
-                    className="w-20 rounded-lg border border-[#DBA354]/40 bg-[#111522] px-2.5 py-1 text-center text-[16px] font-extrabold text-[#ECC074] focus:border-[#E8BA6B] focus:outline-none"
-                  />
-                </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={tableCountInput}
+                      onChange={(e) => {
+                        const clean = sanitizePositiveIntInput(e.target.value, {
+                          allowZero: true,
+                          max: 100,
+                        });
+                        setTableCountInput(clean);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleApplyTablesCount(Number(tableCountInput) || 0);
+                        }
+                      }}
+                      className="w-16 rounded-lg border border-[#DBA354]/40 bg-[#111522] px-2 py-1 text-center text-[16px] font-extrabold text-[#ECC074] focus:border-[#E8BA6B] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingTablesMeta}
+                      onClick={() =>
+                        handleApplyTablesCount(Number(tableCountInput) || 0)
+                      }
+                      className="rounded-lg border border-[#DBA354]/50 bg-[#DBA354]/15 px-2.5 py-1.5 text-[13px] font-bold text-[#F3D192] hover:bg-[#DBA354]/25 disabled:opacity-45 cursor-pointer"
+                    >
+                      {savingTablesMeta ? "..." : "Պահպանել"}
+                    </button>
+                  </div>
+                </div>
 
                 <label className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px] font-semibold text-[#D8DCE6]">
                   <span>Տեղեր / սեղան</span>
@@ -2763,19 +3071,35 @@ export function OrganizerWorkspaceClient({
                       <h3 className="text-[20px] font-extrabold text-[#ECC074]">
                         {table.label}
                       </h3>
-                      <span
-                        className={`rounded-full px-3 py-1 text-[13px] font-bold ${
-                          table.overfilled
-                            ? "bg-[#EF4444]/25 text-[#FCA5A5]"
-                            : table.free === 0
-                            ? "bg-[#DBA354]/20 text-[#F3D192]"
-                            : "bg-[#10B981]/15 text-[#5EEAD4]"
-                        }`}
-                      >
-                        {table.overfilled
-                          ? `Գերազանցված (+${table.occupied - table.capacity})`
-                          : `${table.free} ազատ տեղ`}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-3 py-1 text-[13px] font-bold ${
+                            table.overfilled
+                              ? "bg-[#EF4444]/25 text-[#FCA5A5]"
+                              : table.free === 0
+                              ? "bg-[#DBA354]/20 text-[#F3D192]"
+                              : "bg-[#10B981]/15 text-[#5EEAD4]"
+                          }`}
+                        >
+                          {table.overfilled
+                            ? `Գերազանցված (+${table.occupied - table.capacity})`
+                            : `${table.free} ազատ տեղ`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTableTarget({
+                              label: table.label,
+                              guestsCount: table.guests.length,
+                            })
+                          }
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#0B0D14] text-[#98A0B3] transition hover:border-[#EF4444]/60 hover:bg-[#EF4444]/15 hover:text-[#FCA5A5] cursor-pointer"
+                          title={`Ջնջել ${table.label}-ը`}
+                          aria-label={`Ջնջել ${table.label}-ը`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
 
                     {/* Զբաղված / Ընդհանուր պրոգրես գիծ */}
@@ -3261,10 +3585,24 @@ export function OrganizerWorkspaceClient({
                           type="text"
                           required
                           value={title}
-                          onChange={(e) => setTitle(e.target.value)}
+                          onChange={(e) => {
+                            setTitle(e.target.value);
+                            if (createFieldErrors.title) {
+                              setCreateFieldErrors((p) => ({ ...p, title: "" }));
+                            }
+                          }}
                           placeholder={selectedCategoryConfig.titlePlaceholder}
-                          className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D14] px-4 text-[17.5px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                          className={`mt-1.5 min-h-[52px] w-full rounded-2xl border bg-[#0B0D14] px-4 text-[17.5px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none ${
+                            createFieldErrors.title
+                              ? "border-[#EF4444]"
+                              : "border-white/15"
+                          }`}
                         />
+                        {createFieldErrors.title && (
+                          <p className="mt-1.5 text-[13.5px] font-semibold text-[#FCA5A5]">
+                            {createFieldErrors.title}
+                          </p>
+                        )}
                       </div>
 
                       {/* Ամսաթիվ և Ժամ՝ հստակ տարանջատված մոբայլի համար + արագ ժամի ընտրություն */}
@@ -3278,13 +3616,31 @@ export function OrganizerWorkspaceClient({
                             type="date"
                             required
                             value={eventDatePart}
-                            onChange={(e) => setEventDatePart(e.target.value)}
-                            className="min-h-[52px] w-full rounded-xl border border-white/15 bg-[#111522] px-4 text-[17px] font-semibold text-white focus:border-[#E8BA6B] focus:outline-none"
+                            onChange={(e) => {
+                              setEventDatePart(e.target.value);
+                              if (createFieldErrors.eventDatePart) {
+                                setCreateFieldErrors((p) => ({
+                                  ...p,
+                                  eventDatePart: "",
+                                }));
+                              }
+                            }}
+                            className={`min-h-[52px] w-full rounded-xl border bg-[#111522] px-4 text-[17px] font-semibold text-white focus:border-[#E8BA6B] focus:outline-none ${
+                              createFieldErrors.eventDatePart
+                                ? "border-[#EF4444]"
+                                : "border-white/15"
+                            }`}
                           />
-                          {eventDate && (
-                            <p className="text-[13px] font-semibold text-[#ECC074]">
-                              Ընտրված օր՝ {formatArmenianDate(eventDate)}
+                          {createFieldErrors.eventDatePart ? (
+                            <p className="text-[13.5px] font-semibold text-[#FCA5A5]">
+                              {createFieldErrors.eventDatePart}
                             </p>
+                          ) : (
+                            eventDate && (
+                              <p className="text-[13px] font-semibold text-[#ECC074]">
+                                Ընտրված օր՝ {formatArmenianDate(eventDate)}
+                              </p>
+                            )
                           )}
                         </div>
 
@@ -3297,9 +3653,26 @@ export function OrganizerWorkspaceClient({
                             type="time"
                             required
                             value={eventTimePart}
-                            onChange={(e) => setEventTimePart(e.target.value)}
-                            className="min-h-[52px] w-full rounded-xl border border-white/15 bg-[#111522] px-4 text-[17px] font-semibold text-white focus:border-[#E8BA6B] focus:outline-none"
+                            onChange={(e) => {
+                              setEventTimePart(e.target.value);
+                              if (createFieldErrors.eventTimePart) {
+                                setCreateFieldErrors((p) => ({
+                                  ...p,
+                                  eventTimePart: "",
+                                }));
+                              }
+                            }}
+                            className={`min-h-[52px] w-full rounded-xl border bg-[#111522] px-4 text-[17px] font-semibold text-white focus:border-[#E8BA6B] focus:outline-none ${
+                              createFieldErrors.eventTimePart
+                                ? "border-[#EF4444]"
+                                : "border-white/15"
+                            }`}
                           />
+                          {createFieldErrors.eventTimePart && (
+                            <p className="text-[13.5px] font-semibold text-[#FCA5A5]">
+                              {createFieldErrors.eventTimePart}
+                            </p>
+                          )}
                           <div className="flex flex-wrap gap-1.5 pt-1">
                             {QUICK_TIME_PRESETS.map((preset) => {
                               const active = eventTimePart === preset;
@@ -3307,7 +3680,15 @@ export function OrganizerWorkspaceClient({
                                 <button
                                   key={preset}
                                   type="button"
-                                  onClick={() => setEventTimePart(preset)}
+                                  onClick={() => {
+                                    setEventTimePart(preset);
+                                    if (createFieldErrors.eventTimePart) {
+                                      setCreateFieldErrors((p) => ({
+                                        ...p,
+                                        eventTimePart: "",
+                                      }));
+                                    }
+                                  }}
                                   className={`min-h-[34px] rounded-lg px-2.5 text-[13px] font-bold transition cursor-pointer ${
                                     active
                                       ? "bg-[#E8BA6B] text-[#090A0E]"
@@ -3330,10 +3711,69 @@ export function OrganizerWorkspaceClient({
                           type="text"
                           required
                           value={locationName}
-                          onChange={(e) => setLocationName(e.target.value)}
+                          onChange={(e) => {
+                            setLocationName(e.target.value);
+                            if (createFieldErrors.locationName) {
+                              setCreateFieldErrors((p) => ({
+                                ...p,
+                                locationName: "",
+                              }));
+                            }
+                          }}
                           placeholder={selectedCategoryConfig.locationPlaceholder}
-                          className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D14] px-4 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                          className={`mt-1.5 min-h-[52px] w-full rounded-2xl border bg-[#0B0D14] px-4 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none ${
+                            createFieldErrors.locationName
+                              ? "border-[#EF4444]"
+                              : "border-white/15"
+                          }`}
                         />
+                        {createFieldErrors.locationName && (
+                          <p className="mt-1.5 text-[13.5px] font-semibold text-[#FCA5A5]">
+                            {createFieldErrors.locationName}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* 1 հոգանոց vs 1-ից ավելի անցագիր */}
+                      <div className="sm:col-span-2 space-y-2 rounded-2xl border border-[#DBA354]/25 bg-[#0B0D14]/80 p-4">
+                        <label className="block text-[15px] font-bold text-[#FAF6EE]">
+                          Անցագրերի քանակը մեկ հրավերով
+                        </label>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            onClick={() => setAllowMultiGuest(false)}
+                            className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
+                              !allowMultiGuest
+                                ? "border-[#F0C87C] bg-[#DBA354]/18 text-[#FAF6EE]"
+                                : "border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/50"
+                            }`}
+                          >
+                            <p className="text-[15.5px] font-bold">
+                              1 հոգանոց (միայն 1 անցագիր)
+                            </p>
+                            <p className="mt-0.5 text-[13px] text-[#B8BECB]">
+                              Հյուրը չի կարող կողքին այլ մարդ կամ +1 ավելացնել
+                            </p>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setAllowMultiGuest(true)}
+                            className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
+                              allowMultiGuest
+                                ? "border-[#F0C87C] bg-[#DBA354]/18 text-[#FAF6EE]"
+                                : "border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/50"
+                            }`}
+                          >
+                            <p className="text-[15.5px] font-bold">
+                              1-ից ավելի անցագիր (+1 / ընտանիքով)
+                            </p>
+                            <p className="mt-0.5 text-[13px] text-[#B8BECB]">
+                              Հյուրը կարող է գրանցել նաև իր ընտանիքը կամ ընկերներին
+                            </p>
+                          </button>
+                        </div>
                       </div>
 
                       {/* Սեղանների քանակ / Տեղեր մեկ սեղանում / Ընդհանուր տեղեր — առանց առաջատար 0-ների */}
@@ -3346,10 +3786,27 @@ export function OrganizerWorkspaceClient({
                             type="text"
                             inputMode="numeric"
                             value={tablesCountInput}
-                            onChange={(e) => handleTablesCountChange(e.target.value)}
+                            onChange={(e) => {
+                              handleTablesCountChange(e.target.value);
+                              if (createFieldErrors.tablesCountInput) {
+                                setCreateFieldErrors((p) => ({
+                                  ...p,
+                                  tablesCountInput: "",
+                                }));
+                              }
+                            }}
                             placeholder="10"
-                            className="mt-1.5 min-h-[50px] w-full rounded-xl border border-white/15 bg-[#111522] px-3.5 text-[18px] font-bold text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none"
+                            className={`mt-1.5 min-h-[50px] w-full rounded-xl border bg-[#111522] px-3.5 text-[18px] font-bold text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none ${
+                              createFieldErrors.tablesCountInput
+                                ? "border-[#EF4444]"
+                                : "border-white/15"
+                            }`}
                           />
+                          {createFieldErrors.tablesCountInput && (
+                            <p className="mt-1 text-[12.5px] font-semibold text-[#FCA5A5]">
+                              {createFieldErrors.tablesCountInput}
+                            </p>
+                          )}
                         </div>
 
                         <div>
@@ -3360,10 +3817,27 @@ export function OrganizerWorkspaceClient({
                             type="text"
                             inputMode="numeric"
                             value={tableCapacityInput}
-                            onChange={(e) => handleTableCapacityChange(e.target.value)}
+                            onChange={(e) => {
+                              handleTableCapacityChange(e.target.value);
+                              if (createFieldErrors.tableCapacityInput) {
+                                setCreateFieldErrors((p) => ({
+                                  ...p,
+                                  tableCapacityInput: "",
+                                }));
+                              }
+                            }}
                             placeholder="10"
-                            className="mt-1.5 min-h-[50px] w-full rounded-xl border border-white/15 bg-[#111522] px-3.5 text-[18px] font-bold text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none"
+                            className={`mt-1.5 min-h-[50px] w-full rounded-xl border bg-[#111522] px-3.5 text-[18px] font-bold text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none ${
+                              createFieldErrors.tableCapacityInput
+                                ? "border-[#EF4444]"
+                                : "border-white/15"
+                            }`}
                           />
+                          {createFieldErrors.tableCapacityInput && (
+                            <p className="mt-1 text-[12.5px] font-semibold text-[#FCA5A5]">
+                              {createFieldErrors.tableCapacityInput}
+                            </p>
+                          )}
                         </div>
 
                         <div>
@@ -3374,17 +3848,32 @@ export function OrganizerWorkspaceClient({
                             type="text"
                             inputMode="numeric"
                             value={totalCapacityInput}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setTotalCapacityInput(
                                 sanitizePositiveIntInput(e.target.value, {
                                   allowZero: false,
                                   max: 5000,
                                 })
-                              )
-                            }
+                              );
+                              if (createFieldErrors.totalCapacityInput) {
+                                setCreateFieldErrors((p) => ({
+                                  ...p,
+                                  totalCapacityInput: "",
+                                }));
+                              }
+                            }}
                             placeholder="100"
-                            className="mt-1.5 min-h-[50px] w-full rounded-xl border border-[#DBA354]/45 bg-[#111522] px-3.5 text-[18px] font-extrabold text-[#ECC074] focus:border-[#E8BA6B] focus:outline-none"
+                            className={`mt-1.5 min-h-[50px] w-full rounded-xl border bg-[#111522] px-3.5 text-[18px] font-extrabold text-[#ECC074] focus:border-[#E8BA6B] focus:outline-none ${
+                              createFieldErrors.totalCapacityInput
+                                ? "border-[#EF4444]"
+                                : "border-[#DBA354]/45"
+                            }`}
                           />
+                          {createFieldErrors.totalCapacityInput && (
+                            <p className="mt-1 text-[12.5px] font-semibold text-[#FCA5A5]">
+                              {createFieldErrors.totalCapacityInput}
+                            </p>
+                          )}
                         </div>
                       </div>
 
@@ -3500,10 +3989,27 @@ export function OrganizerWorkspaceClient({
                               <textarea
                                 rows={2}
                                 value={paymentDetails}
-                                onChange={(e) => setPaymentDetails(e.target.value)}
+                                onChange={(e) => {
+                                  setPaymentDetails(e.target.value);
+                                  if (createFieldErrors.paymentDetails) {
+                                    setCreateFieldErrors((p) => ({
+                                      ...p,
+                                      paymentDetails: "",
+                                    }));
+                                  }
+                                }}
                                 placeholder="Օրինակ՝ Իդրամ՝ 104829510 կամ քարտի համարը և ստացողի անունը"
-                                className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#111522] p-3.5 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                                className={`mt-1.5 w-full rounded-xl border bg-[#111522] p-3.5 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none ${
+                                  createFieldErrors.paymentDetails
+                                    ? "border-[#EF4444]"
+                                    : "border-white/15"
+                                }`}
                               />
+                              {createFieldErrors.paymentDetails && (
+                                <p className="mt-1 text-[13px] font-semibold text-[#FCA5A5]">
+                                  {createFieldErrors.paymentDetails}
+                                </p>
+                              )}
                             </div>
                           )}
                         </div>
@@ -3646,12 +4152,7 @@ export function OrganizerWorkspaceClient({
                       <button
                         type="button"
                         onClick={() => {
-                          if (!title.trim() || !locationName.trim() || !eventDate) {
-                            setCreateError(
-                              "Խնդրում ենք լրացնել անվանումը, ամսաթիվը և վայրը։"
-                            );
-                            return;
-                          }
+                          if (!validateStep2Fields()) return;
                           goToCreateStep(3);
                         }}
                         className="btn-brand inline-flex items-center gap-2 px-7 cursor-pointer"
@@ -3701,12 +4202,13 @@ export function OrganizerWorkspaceClient({
                           </p>
                         </div>
                         <div className="rounded-xl border border-white/10 bg-[#111522] p-3">
-                          <p className="text-[#98A0B3]">Մուտք</p>
+                          <p className="text-[#98A0B3]">Մուտք / Անցագիր</p>
                           <p className="mt-0.5 font-bold text-[#6EE7B7]">
                             {newMode === "ticket_slot" &&
                             (Number(priceAmdInput) || 0) > 0
                               ? formatAmd(Number(priceAmdInput))
-                              : "Անվճար"}
+                              : "Անվճար"}{" "}
+                            • {allowMultiGuest ? "+1 / Խմբով" : "1 հոգանոց"}
                           </p>
                         </div>
                       </div>
