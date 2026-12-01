@@ -32,20 +32,13 @@ export async function POST(req: NextRequest) {
     if (action === "register") {
       const name = String(body?.name || "");
       const rawTrack = String(body?.branch_track || body?.track || "");
-      if (
-        rawTrack !== "personal_celebrations" &&
-        rawTrack !== "events_slots"
-      ) {
-        return NextResponse.json(
-          { error: "Խնդրում ենք ընտրել Ձեր գործունեության ուղղությունը։" },
-          { status: 400 }
-        );
-      }
+      const resolvedTrack =
+        rawTrack === "events_slots" ? "events_slots" : "personal_celebrations";
 
       const organizer = await registerOrganizer({
         name,
         contact,
-        branch_track: rawTrack,
+        branch_track: resolvedTrack,
         password,
       });
       const token = createOrganizerSessionToken(organizer.id);

@@ -23,45 +23,22 @@ const ARMENIAN_WEEKDAYS = [
   "Շաբաթ",
 ];
 
-const YEREVAN_DATE_PARTS = new Intl.DateTimeFormat("en-US", {
-  timeZone: "Asia/Yerevan",
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-const WEEKDAY_INDEX: Record<string, number> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
-};
+// Հայաստանը (Asia/Yerevan) մշտապես UTC+4 է՝ առանց ամառային/ձմեռային ժամի անցման։
+// Մաքուր մաթեմատիկական UTC+4 հաշվարկը բացառում է Node.js և բրաուզերների Intl ICU տարբերությունները (0 hydration սխալ)։
+const YEREVAN_OFFSET_MS = 4 * 60 * 60 * 1000;
 
 function getYerevanParts(isoDate: string) {
   if (!isoDate || typeof isoDate !== "string") return null;
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return null;
-  const parts = YEREVAN_DATE_PARTS.formatToParts(date);
-  const map: Record<string, string> = {};
-  for (const p of parts) {
-    map[p.type] = p.value;
-  }
-  const hour = map.hour === "24" ? "00" : (map.hour || "00").padStart(2, "0");
-  const minute = (map.minute || "00").padStart(2, "0");
+  const shifted = new Date(date.getTime() + YEREVAN_OFFSET_MS);
   return {
-    day: Number(map.day),
-    monthIndex: Number(map.month) - 1,
-    year: Number(map.year),
-    weekdayIndex: WEEKDAY_INDEX[map.weekday] ?? 0,
-    hour,
-    minute,
+    day: shifted.getUTCDate(),
+    monthIndex: shifted.getUTCMonth(),
+    year: shifted.getUTCFullYear(),
+    weekdayIndex: shifted.getUTCDay(),
+    hour: String(shifted.getUTCHours()).padStart(2, "0"),
+    minute: String(shifted.getUTCMinutes()).padStart(2, "0"),
   };
 }
 
@@ -86,14 +63,12 @@ export function formatArmenianTime(isoDate: string): string {
   return `${p.hour}:${p.minute}`;
 }
 
-// Ֆիքսված լոկալ (en-US)՝ որպեսզի Node.js սերվերի և բրաուզերի թվերի ձևավորումը միշտ 100% համընկնի (առանց Hydration սխալի)
-const AMD_NUMBER_FORMATTER = new Intl.NumberFormat("en-US", {
-  maximumFractionDigits: 0,
-});
-
+// Մաքուր թվերի ձևավորում՝ առանց Intl տարբերությունների (0 Hydration սխալ բոլոր բրաուզերներում)
 export function formatAmd(amount: number): string {
   if (!amount || amount <= 0) return "Անվճար";
-  return `${AMD_NUMBER_FORMATTER.format(Math.round(amount))} ֏`;
+  const rounded = Math.round(amount).toString();
+  const formatted = rounded.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${formatted} ֏`;
 }
 
 export function buildGoogleMapsUrl(locationName: string, mapUrl?: string): string {

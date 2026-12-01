@@ -50,7 +50,7 @@ export default async function HomePage() {
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#08090D]/82 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-4">
           <BrandMark />
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <a
               href="#try-now"
               className="hidden md:inline-flex min-h-[46px] items-center rounded-xl px-4 text-[16px] font-medium text-[#C3C9D6] transition-colors duration-200 hover:bg-white/[0.04] hover:text-[#F5F2EB]"
@@ -59,33 +59,19 @@ export default async function HomePage() {
             </a>
             <Link
               href="/profile"
-              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/[0.09] px-2.5 text-[12.5px] font-semibold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/18 sm:min-h-[46px] sm:px-4 sm:text-[15px]"
-              aria-label="Իմ պրոֆիլը"
+              className={
+                isLoggedIn
+                  ? "inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3.5 text-[13.5px] font-bold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/22 sm:min-h-[46px] sm:px-5 sm:text-[15.5px]"
+                  : "btn-secondary-dark inline-flex !min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap !rounded-xl px-3 !text-[13px] sm:!min-h-[46px] sm:!rounded-[15px] sm:px-5 sm:!text-[15.5px]"
+              }
             >
               <span className="relative inline-flex shrink-0">
-                <User className="h-3.5 w-3.5 text-[#E8BA6B] sm:h-4 sm:w-4" />
+                <User className="h-4 w-4 text-[#E8BA6B]" />
                 {isLoggedIn && (
                   <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#10B981] ring-1 ring-[#08090D]" />
                 )}
               </span>
-              <span className="sm:hidden">Պրոֆիլ</span>
-              <span className="hidden sm:inline">Իմ պրոֆիլը</span>
-            </Link>
-            <Link
-              href="/organizer"
-              className="btn-secondary-dark inline-flex !min-h-[38px] items-center justify-center whitespace-nowrap !rounded-xl px-2.5 !text-[12.5px] sm:!min-h-[46px] sm:!rounded-[15px] sm:px-5 sm:!text-[15.5px]"
-            >
-              {isLoggedIn ? (
-                <>
-                  <span className="sm:hidden">Կաբինետ</span>
-                  <span className="hidden sm:inline">Իմ կաբինետը</span>
-                </>
-              ) : (
-                <>
-                  <span className="sm:hidden">Մուտք</span>
-                  <span className="hidden sm:inline">Մուտք / Կաբինետ</span>
-                </>
-              )}
+              <span>{isLoggedIn ? "Իմ պրոֆիլը" : "Մուտք / Գրանցում"}</span>
             </Link>
           </div>
         </div>
@@ -119,14 +105,14 @@ export default async function HomePage() {
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <Link
-                  href="/organizer?create=invitation"
+                  href="/profile?create=invitation"
                   className="btn-brand inline-flex items-center justify-center gap-2 whitespace-nowrap px-5 text-[16px] sm:px-6 sm:text-[16.5px]"
                 >
                   <Sparkles className="h-5 w-5 shrink-0" />
                   <span>Ստեղծել հրավիրատոմս</span>
                 </Link>
                 <Link
-                  href="/organizer?create=event"
+                  href="/profile?create=event"
                   className="btn-secondary-dark inline-flex items-center justify-center gap-2 whitespace-nowrap px-5 text-[16px] sm:px-6 sm:text-[16.5px]"
                 >
                   <Ticket className="h-5 w-5 shrink-0 text-[#E6B768]" />
@@ -203,10 +189,10 @@ export default async function HomePage() {
                   կաբինետից։
                 </p>
                 <Link
-                  href="/organizer"
+                  href="/profile"
                   className="btn-brand mt-6 inline-flex items-center px-7"
                 >
-                  Անցնել իմ կաբինետ
+                  Անցնել իմ պրոֆիլ
                 </Link>
               </div>
             ) : (

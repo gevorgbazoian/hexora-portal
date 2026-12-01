@@ -20,10 +20,7 @@ export function HexoraSignatureBar({
 }
 
 export function SiteFooter() {
-  const currentYear = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Yerevan",
-    year: "numeric",
-  }).format(new Date());
+  const currentYear = new Date(Date.now() + 4 * 60 * 60 * 1000).getUTCFullYear();
 
   return (
     <footer className="border-t border-white/[0.07] bg-[#06070A] py-11">

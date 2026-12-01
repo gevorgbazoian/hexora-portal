@@ -60,6 +60,7 @@ export async function PATCH(req: NextRequest) {
       passCodes,
       name: body.name !== undefined ? String(body.name) : undefined,
       contact: body.contact !== undefined ? String(body.contact) : undefined,
+      new_pin: body.new_pin !== undefined ? String(body.new_pin) : undefined,
       telegram_target:
         body.telegram_target !== undefined
           ? String(body.telegram_target)

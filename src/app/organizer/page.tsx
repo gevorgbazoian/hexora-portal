@@ -1,40 +1,16 @@
-import { Suspense } from "react";
-import {
-  getOrganizerById,
-  listOrganizerBookings,
-  listOrganizerEvents,
-} from "@/lib/db/repository";
-import { getCurrentOrganizerIdServer } from "@/lib/organizer-auth";
-import { OrganizerWorkspaceClient } from "@/components/OrganizerWorkspaceClient";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default async function OrganizerPage() {
-  const organizerId = await getCurrentOrganizerIdServer();
-  const organizer = organizerId ? await getOrganizerById(organizerId) : null;
-
-  // Տվյալների խիստ տարանջատում․ կազմակերպիչը տեսնում է ՄԻԱՅՆ իր սեփական իրադարձությունները
-  const [events, bookings] = organizer
-    ? await Promise.all([
-        listOrganizerEvents(organizer.id),
-        listOrganizerBookings(organizer.id),
-      ])
-    : [[], []];
-
-  return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#08090D] flex items-center justify-center text-[18px] text-[#C5CBD8]">
-          Բեռնվում է կազմակերպչի կաբինետը...
-        </div>
-      }
-    >
-      <OrganizerWorkspaceClient
-        workspaceMode="organizer"
-        initialOrganizer={organizer}
-        initialEvents={events}
-        initialBookings={bookings}
-      />
-    </Suspense>
-  );
+export default async function OrganizerRedirectPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ create?: string }>;
+}) {
+  const sp = await searchParams;
+  const create = sp?.create?.trim();
+  if (create) {
+    redirect(`/profile?create=${encodeURIComponent(create)}`);
+  }
+  redirect("/profile");
 }

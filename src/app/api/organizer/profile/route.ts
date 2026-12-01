@@ -18,6 +18,7 @@ export async function PATCH(req: NextRequest) {
     const updated = await updateOrganizerProfile(organizerId, {
       name: body.name !== undefined ? String(body.name) : undefined,
       contact: body.contact !== undefined ? String(body.contact) : undefined,
+      new_pin: body.new_pin !== undefined ? String(body.new_pin) : undefined,
       default_payment_details:
         body.default_payment_details !== undefined
           ? String(body.default_payment_details)

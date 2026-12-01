@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,6 +13,7 @@ import {
   Copy,
   CreditCard,
   Download,
+  Edit3,
   ExternalLink,
   Eye,
   FileImage,
@@ -23,14 +23,18 @@ import {
   Link2,
   Lock,
   LogOut,
+  Mail,
   MapPin,
   MessageCircle,
   Palette,
+  Phone,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
+  Save,
   ScanLine,
+  Search,
   Send,
   ShieldAlert,
   Shirt,
@@ -38,6 +42,7 @@ import {
   TableProperties,
   Ticket,
   Trash2,
+  User,
   UserCheck,
   UserPlus,
   Users,
@@ -59,6 +64,7 @@ import {
   OrganizerTrack,
   PublicOrganizer,
   ScheduleItem,
+  UserProfileParticipation,
 } from "@/types/portal";
 import {
   formatAmd,
@@ -87,6 +93,34 @@ const QUICK_TIME_PRESETS = [
 ];
 
 const SAVED_MANAGE_LINKS_KEY = "hexora_saved_manage_links";
+const EVENT_PASS_PREFIX = "hexora_event_pass_";
+
+function readDevicePassCodes(): string[] {
+  if (typeof window === "undefined") return [];
+  const codes: string[] = [];
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith(EVENT_PASS_PREFIX)) continue;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { passCode?: string };
+      if (parsed?.passCode) {
+        codes.push(String(parsed.passCode).trim().toUpperCase());
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return Array.from(new Set(codes));
+}
+
+function getUserInitials(name: string): string {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "Օ";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
 
 interface SavedManageLinkItem {
   id: string;
@@ -120,18 +154,21 @@ export function OrganizerWorkspaceClient({
   initialOrganizer,
   initialEvents,
   initialBookings,
+  initialParticipations = [],
+  initialCreateParam = null,
   manageToken,
 }: {
   workspaceMode: "organizer" | "manage_token";
   initialOrganizer: PublicOrganizer | null;
   initialEvents: EventWithAvailability[];
   initialBookings: AdminBookingView[];
+  initialParticipations?: UserProfileParticipation[];
+  initialCreateParam?: string | null;
   manageToken?: string;
 }) {
-  const searchParams = useSearchParams();
-  const initialCreateMode = parseCreateMode(searchParams.get("create"));
+  const initialCreateMode = parseCreateMode(initialCreateParam);
 
-  // Կազմակերպչի մուտքի / գրանցման վիճակ (/organizer ռեժիմում)
+  // Միասնական Մուտքի / Գրանցման վիճակ
   // Միշտ սկսում ենք «Մուտք» ներդիրից, որ գրանցված օգտատիրոջը երբեք նորից չստիպի գրանցվել
   const [organizer, setOrganizer] = useState<PublicOrganizer | null>(
     initialOrganizer
@@ -141,15 +178,59 @@ export function OrganizerWorkspaceClient({
   const [authContactMode, setAuthContactMode] = useState<"phone" | "email">("phone");
   const [authContact, setAuthContact] = useState("");
   const [authPassword, setAuthPassword] = useState("");
-  const [authTrack, setAuthTrack] = useState<OrganizerTrack | "">(
-    initialCreateMode === "invitation"
-      ? "personal_celebrations"
-      : initialCreateMode === "ticket_slot"
+  const [authTrack] = useState<OrganizerTrack>(
+    initialCreateMode === "ticket_slot"
       ? "events_slots"
-      : ""
+      : "personal_celebrations"
   );
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+
+  // Միասնական պրոֆիլի բաժիններ (Իմ կազմակերպած առիթները / Իմ մասնակցությունները և QR)
+  const [profileSection, setProfileSection] = useState<
+    "organized" | "participations"
+  >("organized");
+  const [participations, setParticipations] = useState<
+    UserProfileParticipation[]
+  >(initialParticipations);
+  const [devicePassCodes, setDevicePassCodes] = useState<string[]>([]);
+
+  // Խմբագրել պրոֆիլը (Edit Profile + փոխել PIN)
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileEditName, setProfileEditName] = useState(
+    initialOrganizer?.name || ""
+  );
+  const [profileEditContact, setProfileEditContact] = useState(
+    initialOrganizer?.contact || ""
+  );
+  const [profileEditContactMode, setProfileEditContactMode] = useState<
+    "phone" | "email"
+  >(
+    initialOrganizer?.contact?.includes("@") &&
+      !initialOrganizer.contact.startsWith("@")
+      ? "email"
+      : "phone"
+  );
+  const [profileEditNewPin, setProfileEditNewPin] = useState("");
+  const [profileEditConfirmPin, setProfileEditConfirmPin] = useState("");
+  const [profileEditTelegram, setProfileEditTelegram] = useState(
+    initialOrganizer?.telegram_target || ""
+  );
+  const [profileEditPayment, setProfileEditPayment] = useState(
+    initialOrganizer?.default_payment_details || ""
+  );
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
+  const [profileSaveSuccess, setProfileSaveSuccess] = useState<string | null>(
+    null
+  );
+
+  // Այլ սարքից անցագրերի որոնում
+  const [lookupOrderCode, setLookupOrderCode] = useState("");
+  const [lookupContact, setLookupContact] = useState("");
+  const [lookupName, setLookupName] = useState("");
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupMessage, setLookupMessage] = useState<string | null>(null);
 
   // Իրադարձություններ և հյուրեր
   const [events, setEvents] = useState<EventWithAvailability[]>(initialEvents);
@@ -490,6 +571,25 @@ export function OrganizerWorkspaceClient({
     }
   }
 
+  const syncParticipations = useCallback(async (codes: string[]) => {
+    try {
+      const res = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passCodes: codes }),
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.profile?.participations) {
+          setParticipations(data.profile.participations);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
@@ -503,7 +603,204 @@ export function OrganizerWorkspaceClient({
     } catch {
       // ignore invalid JSON
     }
-  }, []);
+
+    const codes = readDevicePassCodes();
+    setDevicePassCodes(codes);
+    if (codes.length > 0 && workspaceMode === "organizer") {
+      syncParticipations(codes);
+    }
+  }, [syncParticipations, workspaceMode]);
+
+  function openProfileEdit() {
+    if (!organizer) return;
+    setProfileEditName(organizer.name || "");
+    setProfileEditContact(organizer.contact || "");
+    setProfileEditContactMode(
+      organizer.contact?.includes("@") && !organizer.contact.startsWith("@")
+        ? "email"
+        : "phone"
+    );
+    setProfileEditNewPin("");
+    setProfileEditConfirmPin("");
+    setProfileEditTelegram(organizer.telegram_target || "");
+    setProfileEditPayment(organizer.default_payment_details || "");
+    setProfileSaveError(null);
+    setProfileSaveSuccess(null);
+    setIsEditingProfile(true);
+  }
+
+  async function handleSaveMyProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setProfileSaveError(null);
+    setProfileSaveSuccess(null);
+
+    const trimmedName = profileEditName.trim();
+    const trimmedContact = profileEditContact.trim();
+    const trimmedNewPin = profileEditNewPin.trim();
+    const trimmedConfirmPin = profileEditConfirmPin.trim();
+
+    if (trimmedName.length < 2) {
+      setProfileSaveError(
+        "Խնդրում ենք մուտքագրել առնվազն 2 նիշից բաղկացած անուն-ազգանուն։"
+      );
+      return;
+    }
+
+    if (trimmedNewPin || trimmedConfirmPin) {
+      if (!/^\d{4}$/.test(trimmedNewPin)) {
+        setProfileSaveError(
+          "Նոր PIN կոդը պետք է բաղկացած լինի ճիշտ 4 թվանշանից։"
+        );
+        return;
+      }
+      if (trimmedNewPin !== trimmedConfirmPin) {
+        setProfileSaveError("Նոր PIN կոդերը չեն համընկնում։ Ստուգեք կրկին։");
+        return;
+      }
+    }
+
+    const allCodes = Array.from(
+      new Set([
+        ...devicePassCodes,
+        ...participations.map((p) => p.pass_code.toUpperCase()),
+      ])
+    );
+
+    setSavingProfile(true);
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmedName,
+          contact: trimmedContact,
+          new_pin: trimmedNewPin || undefined,
+          telegram_target: profileEditTelegram.trim(),
+          default_payment_details: profileEditPayment.trim(),
+          passCodes: allCodes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setProfileSaveError(
+          data.error || "Չհաջողվեց պահպանել փոփոխությունները։"
+        );
+        return;
+      }
+
+      if (data.organizer) {
+        setOrganizer(data.organizer);
+        setEditTelegramTarget(data.organizer.telegram_target || "");
+        setEditPaymentDetails(data.organizer.default_payment_details || "");
+        try {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem(
+              "hexora_guest_profile",
+              JSON.stringify({
+                guestName: data.organizer.name,
+                guestContact: data.organizer.contact,
+              })
+            );
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (data.profile?.participations) {
+        setParticipations(data.profile.participations);
+      }
+
+      setProfileEditNewPin("");
+      setProfileEditConfirmPin("");
+      setIsEditingProfile(false);
+      setProfileSaveSuccess(
+        trimmedNewPin
+          ? "Ձեր տվյալները և 4-նիշ PIN կոդը հաջողությամբ թարմացվեցին (նաև հյուրերի ցանկում և ադմինում)։"
+          : "Ձեր տվյալները հաջողությամբ թարմացվեցին (նաև հյուրերի ցանկում, QR անցագրերում և ադմինում)։"
+      );
+      await refreshWorkspace();
+    } catch {
+      setProfileSaveError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function handleLookupMyPasses(e: React.FormEvent) {
+    e.preventDefault();
+    setLookupMessage(null);
+    const hasOrder = lookupOrderCode.trim().length >= 4;
+    const hasContactAndName =
+      lookupContact.trim().length >= 5 && lookupName.trim().length >= 2;
+    if (!hasOrder && !hasContactAndName) {
+      setLookupMessage(
+        "Մուտքագրեք կա՛մ անցագրի կոդը (օր․՝ HEX-2350), կա՛մ հեռախոսահամարը + անունը միասին։"
+      );
+      return;
+    }
+
+    setLookupLoading(true);
+    try {
+      const allCodes = Array.from(
+        new Set([
+          ...devicePassCodes,
+          ...participations.map((p) => p.pass_code.toUpperCase()),
+        ])
+      );
+      const res = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          passCodes: allCodes,
+          lookupOrderCode: lookupOrderCode.trim(),
+          lookupContact: lookupContact.trim(),
+          lookupName: lookupName.trim(),
+        }),
+      });
+      const data = await res.json();
+      const foundList = (data?.profile?.participations ||
+        []) as UserProfileParticipation[];
+      if (!res.ok || foundList.length === 0) {
+        setLookupMessage(
+          "Այս տվյալներով գրանցված անցագիր չի գտնվել։ Ստուգեք կոդը կամ տվյալները։"
+        );
+        return;
+      }
+
+      setParticipations(foundList);
+      const nextCodes = Array.from(
+        new Set([
+          ...allCodes,
+          ...foundList.map((p) => p.pass_code.toUpperCase()),
+        ])
+      );
+      setDevicePassCodes(nextCodes);
+      if (typeof window !== "undefined") {
+        try {
+          for (const p of foundList) {
+            if (!p.event_slug) continue;
+            window.localStorage.setItem(
+              `${EVENT_PASS_PREFIX}${p.event_slug}`,
+              JSON.stringify({
+                passCode: p.pass_code,
+                groupCode: p.order_code,
+                guestName: p.guest_name,
+                guestContact: p.guest_contact,
+                wishText: p.wish_text,
+              })
+            );
+          }
+        } catch {
+          // ignore
+        }
+      }
+      setLookupMessage(`Գտնվեց ${foundList.length} մասնակցություն։`);
+    } catch {
+      setLookupMessage("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+    } finally {
+      setLookupLoading(false);
+    }
+  }
 
   // Եթե բացվել է /manage/<token> հղումով, ավտոմատ պահպանում ենք localStorage-ում
   useEffect(() => {
@@ -560,12 +857,6 @@ export function OrganizerWorkspaceClient({
     applyCategorySelection(
       initialCreateMode === "invitation" ? "wedding" : "private_party",
       initialCreateMode
-    );
-    setAuthTab("register");
-    setAuthTrack(
-      initialCreateMode === "invitation"
-        ? "personal_celebrations"
-        : "events_slots"
     );
     setCreateStep(1);
     setShowCreateForm(true);
@@ -916,13 +1207,8 @@ export function OrganizerWorkspaceClient({
     e.preventDefault();
     setAuthError(null);
 
-    if (authTab === "register" && !authTrack) {
-      setAuthError("Խնդրում ենք ընտրել՝ Անձնական տոներ կամ Միջոցառումներ։");
-      return;
-    }
-
     if (authTab === "register" && authName.trim().length < 2) {
-      setAuthError("Խնդրում ենք գրել Ձեր անունը (առնվազն 2 նիշ)։");
+      setAuthError("Խնդրում ենք գրել Ձեր անուն-ազգանունը (առնվազն 2 նիշ)։");
       return;
     }
 
@@ -994,8 +1280,9 @@ export function OrganizerWorkspaceClient({
         targetMode
       );
       setAuthPassword("");
-      await refreshWorkspace();
-      if (authTab === "register" || initialCreateMode) {
+      await Promise.all([refreshWorkspace(), syncParticipations(devicePassCodes)]);
+      if (initialCreateMode) {
+        setProfileSection("organized");
         setShowCreateForm(true);
         setActiveTab("overview");
       }
@@ -1011,6 +1298,9 @@ export function OrganizerWorkspaceClient({
     setOrganizer(null);
     setEvents([]);
     setBookings([]);
+    setIsEditingProfile(false);
+    setProfileSaveSuccess(null);
+    await syncParticipations(devicePassCodes);
   }
 
   function validateStep2Fields(): boolean {
@@ -1422,89 +1712,30 @@ export function OrganizerWorkspaceClient({
 
           <h1 className="font-serif-armenian mt-6 text-[26px] font-bold text-[#FAF6EE]">
             {authTab === "login"
-              ? "Իմ կաբինետը"
-              : "Ստեղծել անձնական կաբինետ"}
+              ? "Մուտք իմ պրոֆիլ"
+              : "Ստեղծել անձնական պրոֆիլ"}
           </h1>
-          <p className="mt-1.5 text-[16.5px] leading-relaxed text-[#B8BECB]">
+          <p className="mt-1.5 text-[16px] leading-relaxed text-[#B8BECB]">
             {authTab === "login"
-              ? "Մուտք գործեք՝ հյուրերին տեսնելու, հրավերը ուղարկելու և սեղանները նշանակելու համար։"
-              : "Գրանցվեք մի քանի վայրկյանում և ստեղծեք Ձեր հրավիրատոմսը կամ միջոցառումը։"}
+              ? "Մուտք գործեք Ձեր հեռախոսահամարով և 4-նիշ PIN կոդով՝ կառավարելու Ձեր առիթները, հյուրերին և QR անցագրերը։"
+              : "Գրանցվեք 10 վայրկյանում․ Ձեր բոլոր առիթներն ու QR անցագրերը կլինեն մեկ տեղում։"}
           </p>
 
           <form onSubmit={handleAuthSubmit} className="mt-6 space-y-4">
             {authTab === "register" && (
-              <>
-                {/* Պարտադիր տեսակի ընտրություն՝ Անձնական տոներ կամ Միջոցառումներ */}
-                <div className="space-y-2.5">
-                  <label className="block text-[16px] font-bold text-[#FAF6EE]">
-                    Ի՞նչ եք կազմակերպում{" "}
-                    <span className="text-[#E8BA6B]">*</span>
-                  </label>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => setAuthTrack("personal_celebrations")}
-                      className={`rounded-2xl border-2 p-4 text-left transition-all duration-200 cursor-pointer ${
-                        authTrack === "personal_celebrations"
-                          ? "border-[#E8BA6B] bg-[#DBA354]/[0.14] text-[#FAF6EE] shadow-[inset_0_1px_0_rgba(243,209,146,0.2)]"
-                          : "border-white/[0.12] bg-[#0B0D14]/85 text-[#D4D8E2] hover:border-[#DBA354]/55"
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/14 text-[#ECC074]">
-                          <Sparkles className="h-5 w-5" />
-                        </div>
-                        <div className="space-y-1">
-                          <p className="text-[17px] font-bold text-[#FAF6EE]">
-                            Անձնական տոներ
-                          </p>
-                          <p className="text-[13.5px] leading-relaxed text-[#B8BECB]">
-                            Հարսանիք, ծնունդ, կնունք, ատամհատիկ, բանակի քեֆ
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setAuthTrack("events_slots")}
-                      className={`rounded-2xl border-2 p-4 text-left transition-all duration-200 cursor-pointer ${
-                        authTrack === "events_slots"
-                          ? "border-[#E8BA6B] bg-[#DBA354]/[0.14] text-[#FAF6EE] shadow-[inset_0_1px_0_rgba(243,209,146,0.2)]"
-                          : "border-white/[0.12] bg-[#0B0D14]/85 text-[#D4D8E2] hover:border-[#DBA354]/55"
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/14 text-[#ECC074]">
-                          <Ticket className="h-5 w-5" />
-                        </div>
-                        <div className="space-y-1">
-                          <p className="text-[17px] font-bold text-[#FAF6EE]">
-                            Միջոցառումներ
-                          </p>
-                          <p className="text-[13.5px] leading-relaxed text-[#B8BECB]">
-                            Փակ երեկո, ակումբ, համերգ, կորպորատիվ, վորքշոփ
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[16px] font-semibold text-slate-200">
-                    Ձեր անունը
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={authName}
-                    onChange={(e) => setAuthName(e.target.value)}
-                    placeholder="Օրինակ՝ Արամ Սարգսյան"
-                    className="mt-1.5 min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
-                  />
-                </div>
-              </>
+              <div>
+                <label className="block text-[16px] font-semibold text-slate-200">
+                  Անուն Ազգանուն
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  placeholder="Օրինակ՝ Արամ Սարգսյան"
+                  className="mt-1.5 min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                />
+              </div>
             )}
 
             <div>
@@ -1602,13 +1833,13 @@ export function OrganizerWorkspaceClient({
               {authTab === "login" ? (
                 <>
                   <KeyRound className="h-5 w-5" />
-                  <span>{authLoading ? "Մուտք..." : "Մուտք կաբինետ"}</span>
+                  <span>{authLoading ? "Մուտք..." : "Մուտք իմ պրոֆիլ"}</span>
                 </>
               ) : (
                 <>
                   <UserPlus className="h-5 w-5" />
                   <span>
-                    {authLoading ? "Ստեղծվում է..." : "Ստեղծել կաբինետ"}
+                    {authLoading ? "Գրանցվում է..." : "Գրանցվել"}
                   </span>
                 </>
               )}
@@ -1647,21 +1878,55 @@ export function OrganizerWorkspaceClient({
             </p>
           </form>
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 text-[15px]">
+          <div className="mt-6 border-t border-white/10 pt-4 text-center text-[15px]">
             <Link
               href="/"
               className="font-medium text-slate-400 hover:text-white"
             >
-              ← Գլխավոր էջ
-            </Link>
-            <Link
-              href="/profile"
-              className="font-semibold text-[#F3D192] hover:underline"
-            >
-              Իմ պրոֆիլը →
+              ← Վերադառնալ գլխավոր էջ
             </Link>
           </div>
         </div>
+
+        {/* Այս սարքում պահված QR անցագրեր (առանց մուտքի արագ դիտման համար) */}
+        {participations.length > 0 && (
+          <div className="obsidian-glass relative overflow-hidden mt-5 w-full max-w-xl rounded-[26px] border-[#10B981]/30 p-5 sm:p-6 space-y-3.5 animate-fade-up">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <QrCode className="h-5 w-5 text-[#34D399]" />
+                <h2 className="text-[17px] font-bold text-[#FAF6EE]">
+                  Այս սարքում պահված իմ QR անցագրերը ({participations.length})
+                </h2>
+              </div>
+            </div>
+            <div className="space-y-2.5">
+              {participations.map((p) => (
+                <div
+                  key={p.booking_id}
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[15.5px] font-bold text-[#FAF6EE]">
+                      {p.event_title}
+                    </p>
+                    <p className="text-[13px] text-slate-400">
+                      #{p.order_code} • {p.guest_name}
+                    </p>
+                  </div>
+                  {p.rsvp_status === "attending" && (
+                    <Link
+                      href={`/p/${p.pass_code}`}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3.5 text-[14px] font-bold text-[#F3D192] hover:bg-[#DBA354]/24"
+                    >
+                      <QrCode className="h-4 w-4" />
+                      <span>Բացել QR</span>
+                    </Link>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Պահպանված Magic Link-եր՝ առանց մուտքի անմիջապես կաբինետ վերադառնալու համար */}
         {savedManageLinks.length > 0 && (
@@ -1825,31 +2090,23 @@ export function OrganizerWorkspaceClient({
           <BrandMark />
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {organizer && (
-              <Link
-                href="/profile"
-                className="hidden md:flex flex-col text-right mr-1 leading-tight rounded-xl px-2.5 py-1 transition hover:bg-white/[0.05]"
-                title="Բացել և խմբագրել իմ պրոֆիլը"
-              >
-                <span className="text-[15px] font-bold text-white">
+              <div className="hidden md:flex flex-col text-right mr-1 leading-tight">
+                <span className="text-[14.5px] font-bold text-white">
                   {organizer.name}
                 </span>
-                <span className="text-[13px] text-slate-400">
+                <span className="text-[12.5px] text-slate-400">
                   {organizer.contact}
                 </span>
-              </Link>
+              </div>
             )}
-            <Link
-              href="/profile"
-              className="inline-flex h-9 sm:h-11 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DBA354]/40 bg-[#DBA354]/12 px-2.5 sm:px-3.5 text-[12.5px] sm:text-[14.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20"
-              title="Իմ պրոֆիլը և տվյալների խմբագրում"
-            >
-              <UserCheck className="h-4 w-4 shrink-0" />
-              <span className="sm:hidden">Պրոֆիլ</span>
-              <span className="hidden sm:inline">Իմ պրոֆիլը</span>
-            </Link>
             <button
               type="button"
-              onClick={refreshWorkspace}
+              onClick={() => {
+                refreshWorkspace();
+                if (workspaceMode === "organizer") {
+                  syncParticipations(devicePassCodes);
+                }
+              }}
               disabled={refreshing}
               className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E89B54] cursor-pointer"
               title="Թարմացնել"
@@ -1868,11 +2125,11 @@ export function OrganizerWorkspaceClient({
               <button
                 type="button"
                 onClick={handleOrganizerLogout}
-                className="inline-flex h-9 sm:h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-2.5 sm:px-4 text-[13.5px] sm:text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
-                title="Ելք"
+                className="inline-flex h-9 sm:h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-2.5 sm:px-4 text-[13px] sm:text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
+                title="Դուրս գալ"
               >
                 <LogOut className="h-4 w-4" />
-                <span className="hidden sm:inline">Ելք</span>
+                <span className="hidden sm:inline">Դուրս գալ</span>
               </button>
             )}
           </div>
@@ -1880,6 +2137,491 @@ export function OrganizerWorkspaceClient({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8 space-y-6">
+        {/* ՄԻԱՍՆԱԿԱՆ «ԻՄ ՊՐՈՖԻԼԸ» ԲԼՈԿ — Տվյալներ, Խմբագրում (Edit + PIN), Ստեղծել առիթ, Ելք */}
+        {workspaceMode === "organizer" && organizer && (
+          <section className="space-y-4">
+            {profileSaveSuccess && (
+              <div className="flex items-start gap-3 rounded-2xl border border-[#10B981]/40 bg-[#10B981]/12 p-4 text-[15px] font-medium text-[#6EE7B7]">
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#34D399]" />
+                <span>{profileSaveSuccess}</span>
+              </div>
+            )}
+
+            <div className="obsidian-glass relative overflow-hidden rounded-[26px] border-[#DBA354]/30 p-5 sm:p-6 space-y-5">
+              <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#E8BA6B]/80 to-transparent" />
+
+              {!isEditingProfile ? (
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DBA354]/50 bg-gradient-to-br from-[#F0C87C]/25 via-[#DAA04C]/15 to-[#0B0D13] text-[20px] font-extrabold text-[#F3D192]">
+                      {getUserInitials(organizer.name)}
+                    </div>
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h1 className="font-serif-armenian text-[22px] sm:text-[26px] font-bold text-[#FAF6EE] break-words">
+                          {organizer.name}
+                        </h1>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/35 bg-[#10B981]/14 px-2.5 py-0.5 text-[12px] font-bold text-[#6EE7B7]">
+                          <UserCheck className="h-3.5 w-3.5" />
+                          <span>Իմ պրոֆիլը</span>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[14px] text-slate-200">
+                        {organizer.contact && (
+                          <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B0D13]/90 px-3 py-1">
+                            {organizer.contact.includes("@") &&
+                            !organizer.contact.startsWith("@") ? (
+                              <Mail className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                            ) : (
+                              <Phone className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                            )}
+                            <span className="break-all">
+                              {organizer.contact}
+                            </span>
+                          </span>
+                        )}
+                        {organizer.telegram_target && (
+                          <span className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#0B0D13]/90 px-3 py-1 text-slate-300">
+                            Telegram՝ {organizer.telegram_target}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileSection("organized");
+                        openCreateForm();
+                      }}
+                      className="btn-brand inline-flex !min-h-[46px] items-center justify-center gap-2 px-4 text-[14.5px] cursor-pointer"
+                    >
+                      <Plus className="h-4.5 w-4.5" />
+                      <span>Ստեղծել նոր առիթ</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={openProfileEdit}
+                      className="btn-secondary-dark inline-flex !min-h-[46px] items-center justify-center gap-1.5 px-4 !text-[14.5px] cursor-pointer"
+                    >
+                      <Edit3 className="h-4 w-4 text-[#E8BA6B]" />
+                      <span>Խմբագրել</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleOrganizerLogout}
+                      className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-[#0B0D13]/90 px-3.5 text-[14px] font-semibold text-slate-300 hover:border-[#EF4444]/60 hover:text-[#FCA5A5] cursor-pointer"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>Դուրս գալ</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSaveMyProfile} className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-serif-armenian text-[20px] font-bold text-[#FAF6EE]">
+                      Խմբագրել պրոֆիլը և PIN կոդը
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditingProfile(false);
+                        setProfileSaveError(null);
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-slate-200 hover:bg-white/20 cursor-pointer"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  <p className="rounded-2xl border border-[#DBA354]/25 bg-[#DBA354]/[0.08] px-4 py-2.5 text-[13.5px] text-[#F3D192]">
+                    Ուղղված անունն ու հեռախոսահամարը ավտոմատ կթարմացվեն նաև
+                    հյուրերի ցանկում, Ձեր QR անցագրերում և ադմին վահանակում։
+                  </p>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[14.5px] font-semibold text-slate-200">
+                        Անուն Ազգանուն
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={profileEditName}
+                        onChange={(e) => setProfileEditName(e.target.value)}
+                        className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16.5px] text-white focus:border-[#E8BA6B] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <label className="block text-[14.5px] font-semibold text-slate-200">
+                          {profileEditContactMode === "phone"
+                            ? "Հեռախոսահամար"
+                            : "Էլ․ փոստ"}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileEditContactMode((m) =>
+                              m === "phone" ? "email" : "phone"
+                            );
+                            setProfileEditContact("");
+                          }}
+                          className="text-[12.5px] font-semibold text-[#E8BA6B] hover:underline cursor-pointer"
+                        >
+                          {profileEditContactMode === "phone"
+                            ? "Փոխել էլ․ փոստի"
+                            : "Փոխել հեռախոսահամարի"}
+                        </button>
+                      </div>
+                      <div className="mt-1.5">
+                        {profileEditContactMode === "phone" ? (
+                          <PhoneInputWithCountry
+                            compact
+                            value={profileEditContact}
+                            onChange={setProfileEditContact}
+                          />
+                        ) : (
+                          <input
+                            type="email"
+                            value={profileEditContact}
+                            onChange={(e) =>
+                              setProfileEditContact(e.target.value)
+                            }
+                            placeholder="name@example.com"
+                            className="min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16.5px] text-white focus:border-[#E8BA6B] focus:outline-none"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[14.5px] font-semibold text-slate-200">
+                        Նոր 4-նիշ PIN կոդ (ըստ ցանկության)
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={profileEditNewPin}
+                        onChange={(e) =>
+                          setProfileEditNewPin(
+                            e.target.value.replace(/\D/g, "").slice(0, 4)
+                          )
+                        }
+                        placeholder="Թողեք դատարկ, եթե չեք փոխում"
+                        className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[17px] tracking-widest text-white placeholder:tracking-normal placeholder:text-[14px] placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[14.5px] font-semibold text-slate-200">
+                        Կրկնել նոր 4-նիշ PIN կոդը
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={profileEditConfirmPin}
+                        onChange={(e) =>
+                          setProfileEditConfirmPin(
+                            e.target.value.replace(/\D/g, "").slice(0, 4)
+                          )
+                        }
+                        placeholder="Հաստատեք նոր PIN-ը"
+                        className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[17px] tracking-widest text-white placeholder:tracking-normal placeholder:text-[14px] placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[14.5px] font-semibold text-slate-200">
+                        Telegram (ըստ ցանկության)
+                      </label>
+                      <input
+                        type="text"
+                        value={profileEditTelegram}
+                        onChange={(e) => setProfileEditTelegram(e.target.value)}
+                        placeholder="@username"
+                        className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[14.5px] font-semibold text-slate-200">
+                        Վճարման տվյալներ (ըստ ցանկության)
+                      </label>
+                      <input
+                        type="text"
+                        value={profileEditPayment}
+                        onChange={(e) => setProfileEditPayment(e.target.value)}
+                        placeholder="Իդրամ կամ բանկային քարտ"
+                        className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {profileSaveError && (
+                    <div className="rounded-2xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-[14.5px] text-[#FCA5A5]">
+                      {profileSaveError}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="submit"
+                      disabled={savingProfile}
+                      className="btn-brand inline-flex !min-h-[46px] items-center justify-center gap-2 px-5 text-[15px] cursor-pointer"
+                    >
+                      <Save className="h-4 w-4" />
+                      <span>
+                        {savingProfile
+                          ? "Պահպանվում է..."
+                          : "Պահպանել փոփոխությունները"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditingProfile(false);
+                        setProfileSaveError(null);
+                      }}
+                      className="btn-secondary-dark !min-h-[46px] px-5 !text-[15px] cursor-pointer"
+                    >
+                      Չեղարկել
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Միասնական պրոֆիլի 2 գլխավոր բաժինները */}
+            <div className="grid grid-cols-1 gap-2 rounded-2xl border border-[#DBA354]/22 bg-[#10131C]/90 p-1.5 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setProfileSection("organized")}
+                className={`flex min-h-[50px] items-center justify-center gap-2 rounded-xl px-4 text-[15.5px] font-bold transition cursor-pointer ${
+                  profileSection === "organized"
+                    ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                    : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+                }`}
+              >
+                <Sparkles className="h-4.5 w-4.5 shrink-0" />
+                <span>Իմ կազմակերպած առիթները ({events.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setProfileSection("participations")}
+                className={`flex min-h-[50px] items-center justify-center gap-2 rounded-xl px-4 text-[15.5px] font-bold transition cursor-pointer ${
+                  profileSection === "participations"
+                    ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                    : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+                }`}
+              >
+                <QrCode className="h-4.5 w-4.5 shrink-0" />
+                <span>
+                  Իմ մասնակցությունները և QR ({participations.length})
+                </span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* ԲԱԺԻՆ 2 — ԻՄ ՄԱՍՆԱԿՑՈՒԹՅՈՒՆՆԵՐԸ ԵՎ QR ԱՆՑԱԳՐԵՐԸ (Որպես հյուր) */}
+        {workspaceMode === "organizer" &&
+          profileSection === "participations" && (
+            <section className="space-y-5">
+              {participations.length === 0 ? (
+                <div className="obsidian-glass rounded-3xl p-7 text-center space-y-2">
+                  <p className="text-[18px] font-bold text-[#FAF6EE]">
+                    Դեռ մասնակցած միջոցառումներ չկան
+                  </p>
+                  <p className="text-[15px] text-slate-300">
+                    Երբ հաստատեք որևէ հրավիրատոմս որպես հյուր, Ձեր QR անցագիրն ու
+                    սեղանի տվյալները ավտոմատ կհայտնվեն այստեղ։
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {participations.map((p) => {
+                    const statusBadge =
+                      p.rsvp_status === "declined"
+                        ? {
+                            label: "Չի կարող գալ",
+                            cls: "bg-[#EF4444]/15 text-[#FCA5A5]",
+                          }
+                        : p.pass_status === "used"
+                        ? {
+                            label: "Մուտք է գործել",
+                            cls: "bg-[#EF4444]/15 text-[#FCA5A5]",
+                          }
+                        : p.payment_status === "rejected"
+                        ? {
+                            label: "Մերժված",
+                            cls: "bg-[#EF4444]/15 text-[#FCA5A5]",
+                          }
+                        : p.payment_status === "pending"
+                        ? {
+                            label: "Սպասում է հաստատման",
+                            cls: "bg-[#F59E0B]/20 text-[#FCD34D]",
+                          }
+                        : {
+                            label: "Ակտիվ անցագիր",
+                            cls: "bg-[#10B981]/20 text-[#34D399]",
+                          };
+
+                    return (
+                      <article
+                        key={p.booking_id}
+                        className="obsidian-glass flex flex-col justify-between rounded-3xl p-5 space-y-4"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="rounded-lg bg-white/10 px-2.5 py-0.5 text-[13px] font-bold text-[#E8BA6B]">
+                              #{p.order_code}
+                            </span>
+                            <span
+                              className={`rounded-full px-3 py-1 text-[12px] font-bold ${statusBadge.cls}`}
+                            >
+                              {statusBadge.label}
+                            </span>
+                          </div>
+
+                          <h3 className="font-serif-armenian text-[20px] font-bold text-white break-words">
+                            {p.event_title}
+                          </h3>
+
+                          <div className="space-y-1 text-[14.5px] text-slate-300">
+                            <p className="flex items-center gap-2">
+                              <User className="h-4 w-4 text-[#E8BA6B]" />
+                              <span>Հյուր՝ {p.guest_name}</span>
+                            </p>
+                            {p.event_date && (
+                              <p className="flex items-center gap-2">
+                                <Calendar className="h-4 w-4 text-[#E8BA6B]" />
+                                <span>
+                                  {formatArmenianDate(p.event_date)} •{" "}
+                                  {formatArmenianTime(p.event_date)}
+                                </span>
+                              </p>
+                            )}
+                            {p.event_location && (
+                              <p className="flex items-center gap-2">
+                                <MapPin className="h-4 w-4 text-[#E8BA6B]" />
+                                <span className="line-clamp-1">
+                                  {p.event_location}
+                                </span>
+                              </p>
+                            )}
+                          </div>
+
+                          {p.table_number && (
+                            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/12 px-3 py-1.5 text-[13.5px] font-bold text-[#F3D192]">
+                              <span>
+                                {p.table_number}
+                                {p.seat_number ? ` • ${p.seat_number}` : ""}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {p.rsvp_status === "attending" && (
+                            <Link
+                              href={`/p/${p.pass_code}`}
+                              className="btn-brand flex-1 inline-flex !min-h-[44px] items-center justify-center gap-2 px-4 text-[14.5px]"
+                            >
+                              <QrCode className="h-4 w-4" />
+                              <span>Բացել QR անցագիրը</span>
+                            </Link>
+                          )}
+                          {p.event_slug && (
+                            <Link
+                              href={`/e/${p.event_slug}`}
+                              className="btn-secondary-dark inline-flex !min-h-[44px] items-center justify-center gap-1.5 px-3.5 !text-[14px]"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                              <span>Հրավեր</span>
+                            </Link>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Այլ սարքից կամ կոդով անցագիր գտնել */}
+              <div className="rounded-3xl border border-white/12 bg-[#121622] p-5 sm:p-6 space-y-4">
+                <div>
+                  <h3 className="text-[18px] font-bold text-white">
+                    Գտնել անցագիր կոդով կամ այլ հեռախոսահամարով
+                  </h3>
+                  <p className="mt-1 text-[14px] text-slate-300">
+                    Եթե գրանցվել եք այլ համարով կամ սարքից, մուտքագրեք անցագրի
+                    կոդը (օր․՝ HEX-2350)՝ այն Ձեր պրոֆիլին կցելու համար։
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={handleLookupMyPasses}
+                  className="grid gap-3 sm:grid-cols-3"
+                >
+                  <input
+                    type="text"
+                    value={lookupOrderCode}
+                    onChange={(e) => setLookupOrderCode(e.target.value)}
+                    placeholder="Կոդ (օր․՝ HEX-2350)"
+                    className="min-h-[46px] rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[15px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={lookupContact}
+                    onChange={(e) => setLookupContact(e.target.value)}
+                    placeholder="Կամ հեռախոսահամար"
+                    className="min-h-[46px] rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[15px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={lookupName}
+                    onChange={(e) => setLookupName(e.target.value)}
+                    placeholder="Գրանցված անունը"
+                    className="min-h-[46px] rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[15px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                  />
+                  <div className="sm:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={lookupLoading}
+                      className="btn-secondary-dark inline-flex !min-h-[44px] items-center gap-2 px-5 !text-[14.5px] cursor-pointer"
+                    >
+                      <Search className="h-4 w-4 text-[#E8BA6B]" />
+                      <span>
+                        {lookupLoading ? "Որոնվում է..." : "Գտնել անցագիրը"}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+
+                {lookupMessage && (
+                  <p className="rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/10 px-4 py-2.5 text-[14px] text-[#F3D192]">
+                    {lookupMessage}
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+
+        {/* ԲԱԺԻՆ 1 — ԻՄ ԿԱԶՄԱԿԵՐՊԱԾ ԱՌԻԹՆԵՐԸ (Ամբողջական կառավարում, հյուրեր, սեղաններ, QR սկաներ) */}
+        {(workspaceMode === "manage_token" ||
+          profileSection === "organized") && (
+          <>
         {/* Նոր ստեղծված միջոցառման Magic Link + PIN էկրան՝ պարզ բացատրությամբ և «Անցնել միջոցառմանը» կոճակով */}
         {newlyCreatedEvent ? (
           <section className="obsidian-glass relative mx-auto max-w-2xl overflow-hidden rounded-[28px] border-2 border-[#E8BA6B]/65 p-6 sm:p-8 space-y-5 animate-fade-up">
@@ -4534,6 +5276,8 @@ export function OrganizerWorkspaceClient({
           </div>
         )}
         </>
+        )}
+          </>
         )}
 
         <div className="pt-8">

@@ -2741,6 +2741,7 @@ export async function updateOrganizerProfile(
   updates: {
     name?: string;
     contact?: string;
+    new_pin?: string;
     default_payment_details?: string;
     telegram_target?: string;
   }
@@ -2764,6 +2765,14 @@ export async function updateOrganizerProfile(
       );
     }
     cleanUpdates.contact = normalizeOrganizerContact(check.formatted);
+  }
+
+  if (updates.new_pin !== undefined && updates.new_pin.trim() !== "") {
+    const trimmedPin = updates.new_pin.trim();
+    if (!/^\d{4}$/.test(trimmedPin)) {
+      throw new Error("Նոր PIN կոդը պետք է կազմված լինի ճիշտ 4 թվանշանից։");
+    }
+    cleanUpdates.password_hash = hashOrganizerPassword(trimmedPin);
   }
 
   if (updates.default_payment_details !== undefined) {
@@ -2809,6 +2818,10 @@ export async function updateOrganizerProfile(
     if (cleanUpdates.contact !== undefined) {
       sets.push(`contact = $${i++}`);
       values.push(cleanUpdates.contact);
+    }
+    if (cleanUpdates.password_hash !== undefined) {
+      sets.push(`password_hash = $${i++}`);
+      values.push(cleanUpdates.password_hash);
     }
     if (cleanUpdates.default_payment_details !== undefined) {
       sets.push(`default_payment_details = $${i++}`);
@@ -3489,6 +3502,7 @@ export async function updateUserProfileAndPasses(input: {
   passCodes?: string[];
   name?: string;
   contact?: string;
+  new_pin?: string;
   telegram_target?: string;
   default_payment_details?: string;
 }): Promise<{
@@ -3517,6 +3531,7 @@ export async function updateUserProfileAndPasses(input: {
     updatedOrganizer = await updateOrganizerProfile(input.organizerId, {
       name: cleanName,
       contact: input.contact,
+      new_pin: input.new_pin,
       telegram_target: input.telegram_target,
       default_payment_details: input.default_payment_details,
     });

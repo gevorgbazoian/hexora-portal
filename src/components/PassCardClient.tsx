@@ -670,7 +670,7 @@ export function PassCardClient({
             առանց բարդ քայլերի։
           </p>
           <Link
-            href="/organizer?create=invitation"
+            href="/profile?create=invitation"
             className="btn-brand inline-flex min-h-[54px] w-full items-center justify-center gap-2 px-6 text-[17px]"
           >
             <span>Ստեղծիր քո միջոցառումը Hexora-ով</span>
