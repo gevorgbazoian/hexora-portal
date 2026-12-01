@@ -110,14 +110,35 @@ export function readLocalStore(): LocalDatabaseState {
         })
       : ((dirty = true), []);
 
+    const seedDefaultsById = new Map(
+      createInitialSeedData().events.map((s) => [s.id, s])
+    );
+
     const events = parsed.events.map((ev) => {
       const next = { ...ev };
+      const seedMatch = seedDefaultsById.get(next.id);
       if (!next.manage_token) {
         next.manage_token = generateManageToken();
         dirty = true;
       }
       if (!next.manage_pin) {
-        next.manage_pin = String(Math.floor(1000 + Math.random() * 9000));
+        next.manage_pin =
+          seedMatch?.manage_pin ||
+          String(Math.floor(1000 + Math.random() * 9000));
+        dirty = true;
+      }
+      if (!next.event_category) {
+        next.event_category =
+          seedMatch?.event_category ||
+          (next.mode === "invitation" ? "wedding" : "private_party");
+        dirty = true;
+      }
+      if (next.dress_code === undefined) {
+        next.dress_code = seedMatch?.dress_code || "";
+        dirty = true;
+      }
+      if (next.age_restriction === undefined) {
+        next.age_restriction = seedMatch?.age_restriction || "";
         dirty = true;
       }
       if (next.organizer_id === undefined) {

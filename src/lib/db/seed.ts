@@ -32,6 +32,9 @@ export function createInitialSeedData(): LocalDatabaseState {
       manage_pin: "2026",
       slug: "aram-ani-harsaniq",
       mode: "invitation",
+      event_category: "wedding",
+      dress_code: "Երեկոյան դասական",
+      age_restriction: "",
       theme_preset: "classic_aristocratic",
       title: "Արամի և Անիի Հարսանիք",
       description:
@@ -74,6 +77,9 @@ export function createInitialSeedData(): LocalDatabaseState {
       manage_pin: "1042",
       slug: "kavagortsutyun-ev-gini",
       mode: "ticket_slot",
+      event_category: "event_other",
+      dress_code: "",
+      age_restriction: "18+",
       theme_preset: "warm_family",
       title: "Կավագործության և գինու երեկո",
       description:
@@ -102,6 +108,9 @@ export function createInitialSeedData(): LocalDatabaseState {
       manage_pin: "1088",
       slug: "jazayin-ereko-taniqum",
       mode: "ticket_slot",
+      event_category: "private_party",
+      dress_code: "Smart Casual / Evening",
+      age_restriction: "18+",
       theme_preset: "evening_night",
       title: "Ջազային երեկո Երևանի տանիքում",
       description:

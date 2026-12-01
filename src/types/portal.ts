@@ -1,5 +1,18 @@
 export type EventMode = "invitation" | "ticket_slot";
 export type OrganizerTrack = "personal_celebrations" | "events_slots";
+export type EventCategory =
+  | "wedding"
+  | "birthday_boy"
+  | "birthday_girl"
+  | "baptism"
+  | "atamhatik"
+  | "army_party"
+  | "personal_other"
+  | "private_party"
+  | "club"
+  | "corporate"
+  | "concert_show"
+  | "event_other";
 export type EventThemePreset =
   | "classic_aristocratic"
   | "warm_family"
@@ -44,6 +57,9 @@ export interface PortalEvent {
   manage_pin?: string;
   slug: string;
   mode: EventMode;
+  event_category?: EventCategory;
+  dress_code?: string;
+  age_restriction?: string;
   theme_preset: EventThemePreset;
   title: string;
   description: string;

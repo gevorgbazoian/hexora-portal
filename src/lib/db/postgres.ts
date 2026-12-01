@@ -75,6 +75,9 @@ const BOOTSTRAP_STATEMENTS: string[] = [
     manage_pin text not null default '',
     slug text not null unique,
     mode text not null check (mode in ('invitation', 'ticket_slot')),
+    event_category text not null default 'wedding',
+    dress_code text not null default '',
+    age_restriction text not null default '',
     theme_preset text not null default 'classic_aristocratic'
       check (theme_preset in ('classic_aristocratic', 'warm_family', 'evening_night')),
     title text not null,
@@ -128,6 +131,9 @@ const BOOTSTRAP_STATEMENTS: string[] = [
     created_at timestamptz not null default now()
   )`,
   `alter table public.events add column if not exists manage_pin text not null default ''`,
+  `alter table public.events add column if not exists event_category text not null default 'wedding'`,
+  `alter table public.events add column if not exists dress_code text not null default ''`,
+  `alter table public.events add column if not exists age_restriction text not null default ''`,
   `alter table public.bookings_passes add column if not exists seat_number text`,
   `create index if not exists idx_bookings_event_id on public.bookings_passes (event_id)`,
   `create index if not exists idx_bookings_slot_id on public.bookings_passes (slot_id)`,
@@ -165,21 +171,26 @@ async function bootstrapPostgres(): Promise<void> {
     for (const ev of seed.events) {
       await pool.query(
         `insert into public.events (
-          id, owner_id, organizer_id, manage_token, slug, mode, theme_preset,
+          id, owner_id, organizer_id, manage_token, manage_pin, slug, mode,
+          event_category, dress_code, age_restriction, theme_preset,
           title, description, event_date, location_name, map_url,
           is_public, is_demo, total_capacity, table_capacity,
           price_amd, service_fee_amd, payment_details, organizer_telegram,
           schedule_items, created_at
         ) values (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25::jsonb,$26
         ) on conflict (id) do nothing`,
         [
           ev.id,
           ev.owner_id,
           ev.organizer_id,
           ev.manage_token,
+          ev.manage_pin || "",
           ev.slug,
           ev.mode,
+          ev.event_category || (ev.mode === "invitation" ? "wedding" : "private_party"),
+          ev.dress_code || "",
+          ev.age_restriction || "",
           ev.theme_preset,
           ev.title,
           ev.description,
@@ -279,6 +290,9 @@ export function mapPgEvent(row: any): PortalEvent {
     manage_pin: String(row.manage_pin || ""),
     slug: String(row.slug),
     mode: row.mode,
+    event_category: row.event_category || (row.mode === "invitation" ? "wedding" : "private_party"),
+    dress_code: String(row.dress_code || ""),
+    age_restriction: String(row.age_restriction || ""),
     theme_preset: row.theme_preset || "classic_aristocratic",
     title: String(row.title),
     description: String(row.description || ""),

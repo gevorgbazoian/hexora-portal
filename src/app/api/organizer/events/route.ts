@@ -39,6 +39,9 @@ export async function POST(req: NextRequest) {
     const event = await createEvent({
       organizer_id: organizerId,
       mode,
+      event_category: body.event_category,
+      dress_code: body.dress_code || "",
+      age_restriction: body.age_restriction || "",
       theme_preset: body.theme_preset,
       title: body.title,
       description: body.description || "",

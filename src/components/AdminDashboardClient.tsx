@@ -39,6 +39,7 @@ import {
   ScheduleItem,
 } from "@/types/portal";
 import { EVENT_THEME_LIST } from "@/lib/themes";
+import { sanitizePositiveIntInput } from "@/lib/event-categories";
 import {
   formatAmd,
   formatArmenianDate,
@@ -792,11 +793,17 @@ export function AdminDashboardClient({
                       Տեղերի ընդհանուր քանակ
                     </label>
                     <input
-                      type="number"
-                      min={1}
-                      max={5000}
-                      value={totalCapacity}
-                      onChange={(e) => setTotalCapacity(Number(e.target.value))}
+                      type="text"
+                      inputMode="numeric"
+                      value={totalCapacity === 0 ? "" : String(totalCapacity)}
+                      onChange={(e) => {
+                        const clean = sanitizePositiveIntInput(e.target.value, {
+                          allowZero: false,
+                          max: 5000,
+                        });
+                        setTotalCapacity(clean ? Number(clean) : 0);
+                      }}
+                      placeholder="80"
                       className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white focus:border-[#E89B54] focus:outline-none"
                     />
                   </div>
@@ -943,11 +950,17 @@ export function AdminDashboardClient({
                           Մասնակցության արժեք (֏, 0 = անվճար)
                         </label>
                         <input
-                          type="number"
-                          min={0}
-                          step={500}
-                          value={priceAmd}
-                          onChange={(e) => setPriceAmd(Number(e.target.value))}
+                          type="text"
+                          inputMode="numeric"
+                          value={priceAmd === 0 ? "" : String(priceAmd)}
+                          onChange={(e) => {
+                            const clean = sanitizePositiveIntInput(e.target.value, {
+                              allowZero: true,
+                              max: 5000000,
+                            });
+                            setPriceAmd(clean ? Number(clean) : 0);
+                          }}
+                          placeholder="0 (Անվճար)"
                           className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#121622] px-4 text-[18px] text-white focus:border-[#E89B54] focus:outline-none"
                         />
                       </div>
@@ -957,13 +970,17 @@ export function AdminDashboardClient({
                           Սպասարկման վճար (֏, ըստ ցանկության)
                         </label>
                         <input
-                          type="number"
-                          min={0}
-                          step={100}
-                          value={serviceFeeAmd}
-                          onChange={(e) =>
-                            setServiceFeeAmd(Number(e.target.value))
-                          }
+                          type="text"
+                          inputMode="numeric"
+                          value={serviceFeeAmd === 0 ? "" : String(serviceFeeAmd)}
+                          onChange={(e) => {
+                            const clean = sanitizePositiveIntInput(e.target.value, {
+                              allowZero: true,
+                              max: 500000,
+                            });
+                            setServiceFeeAmd(clean ? Number(clean) : 0);
+                          }}
+                          placeholder="0"
                           className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#121622] px-4 text-[18px] text-white focus:border-[#E89B54] focus:outline-none"
                         />
                       </div>
@@ -1028,14 +1045,18 @@ export function AdminDashboardClient({
                             className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-7"
                           />
                           <input
-                            type="number"
-                            min={1}
-                            value={slot.capacity}
+                            type="text"
+                            inputMode="numeric"
+                            value={slot.capacity === 0 ? "" : String(slot.capacity)}
                             onChange={(e) => {
+                              const clean = sanitizePositiveIntInput(
+                                e.target.value,
+                                { allowZero: false, max: 2000 }
+                              );
                               const next = [...slotDrafts];
                               next[idx] = {
                                 ...next[idx],
-                                capacity: Number(e.target.value),
+                                capacity: clean ? Number(clean) : 0,
                               };
                               setSlotDrafts(next);
                             }}

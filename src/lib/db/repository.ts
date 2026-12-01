@@ -2,6 +2,7 @@ import crypto from "crypto";
 import {
   AdminBookingView,
   BookingPass,
+  EventCategory,
   EventMode,
   EventSlot,
   EventThemePreset,
@@ -36,6 +37,7 @@ import {
 } from "@/lib/format";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase";
 import { uploadReceiptToCloudinary } from "@/lib/cloud-storage";
+import { sanitizeEventCategory } from "@/lib/event-categories";
 import {
   ensurePostgresReady,
   isPostgresConfigured,
@@ -314,6 +316,9 @@ export interface CreateEventInput {
   owner_id?: string | null;
   organizer_id?: string | null;
   mode: EventMode;
+  event_category?: EventCategory;
+  dress_code?: string;
+  age_restriction?: string;
   theme_preset?: EventThemePreset;
   title: string;
   description: string;
@@ -350,6 +355,9 @@ export async function createEvent(
   // Իրական ստեղծվող բոլոր իրադարձություններն ու հրավիրատոմսերը չեն ցուցադրվում հարթակի գլխավոր էջում (միայն եզակի հղումով)
   const isPublic = false;
   const themePreset = sanitizeThemePreset(input.theme_preset);
+  const eventCategory = sanitizeEventCategory(input.event_category, input.mode);
+  const dressCode = (input.dress_code || "").trim().slice(0, 140);
+  const ageRestriction = (input.age_restriction || "").trim().slice(0, 24);
   const priceAmd = input.mode === "invitation" ? 0 : Math.max(0, Number(input.price_amd) || 0);
   const serviceFeeAmd =
     input.mode === "invitation" ? 0 : Math.max(0, Number(input.service_fee_amd) || 0);
@@ -379,13 +387,14 @@ export async function createEvent(
     const createdAt = new Date().toISOString();
     const evRes = await pool.query(
       `insert into public.events (
-        id, owner_id, organizer_id, manage_token, manage_pin, slug, mode, theme_preset,
+        id, owner_id, organizer_id, manage_token, manage_pin, slug, mode,
+        event_category, dress_code, age_restriction, theme_preset,
         title, description, event_date, location_name, map_url,
         is_public, is_demo, total_capacity, table_capacity,
         price_amd, service_fee_amd, payment_details, organizer_telegram,
         schedule_items, created_at
       ) values (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25::jsonb,$26
       ) returning *`,
       [
         id,
@@ -395,6 +404,9 @@ export async function createEvent(
         managePin,
         slug,
         input.mode,
+        eventCategory,
+        dressCode,
+        ageRestriction,
         themePreset,
         input.title.trim(),
         (input.description || "").trim(),
@@ -440,6 +452,9 @@ export async function createEvent(
         manage_pin: managePin,
         slug,
         mode: input.mode,
+        event_category: eventCategory,
+        dress_code: dressCode,
+        age_restriction: ageRestriction,
         theme_preset: themePreset,
         title: input.title.trim(),
         description: (input.description || "").trim(),
@@ -490,6 +505,9 @@ export async function createEvent(
     manage_pin: managePin,
     slug,
     mode: input.mode,
+    event_category: eventCategory,
+    dress_code: dressCode,
+    age_restriction: ageRestriction,
     theme_preset: themePreset,
     title: input.title.trim(),
     description: (input.description || "").trim(),

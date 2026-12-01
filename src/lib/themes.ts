@@ -37,8 +37,8 @@ export interface EventThemeConfig {
 export const EVENT_THEME_LIST: EventThemeConfig[] = [
   {
     id: "classic_aristocratic",
-    name: "Դասական Արիստոկրատական",
-    subtitle: "Խորը օբսիդիան + ազնիվ ոսկեգույն շեշտ՝ հարսանիքների և մեծ տոների համար",
+    name: "Դասական / Էլեգանտ",
+    subtitle: "Օբսիդիան և ազնիվ ոսկի՝ հարսանիքների ու մեծ տոների համար",
     swatchBg: "#11141E",
     swatchAccent: "#DBA354",
     swatchText: "#FAF6EE",
@@ -75,8 +75,8 @@ export const EVENT_THEME_LIST: EventThemeConfig[] = [
   },
   {
     id: "warm_family",
-    name: "Ջերմ Ընտանեկան",
-    subtitle: "Տաք բրոնզե օբսիդիան + մեղրագույն ոսկի՝ կնունքի և ատամհատիկի համար",
+    name: "Մինիմալիստական / Ջերմ",
+    subtitle: "Տաք բրոնզ և մեղրագույն ոսկի՝ ընտանեկան տոների համար",
     swatchBg: "#1B150F",
     swatchAccent: "#E2B264",
     swatchText: "#FDF8F0",
@@ -113,8 +113,8 @@ export const EVENT_THEME_LIST: EventThemeConfig[] = [
   },
   {
     id: "evening_night",
-    name: "Երեկոյան Գիշերային",
-    subtitle: "Խորը գրաֆիտ + նուրբ շամպայն՝ փակ երեկոների ու ծնունդների համար",
+    name: "Երեկոյան / Dark & Gold",
+    subtitle: "Խորը գիշերային գրաֆիտ և շամպայն՝ երեկոների ու ակումբների համար",
     swatchBg: "#121623",
     swatchAccent: "#E5C896",
     swatchText: "#F8F6F1",

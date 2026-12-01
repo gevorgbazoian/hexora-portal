@@ -25,6 +25,9 @@ create table if not exists public.events (
   manage_pin text not null default '',
   slug text not null unique,
   mode text not null check (mode in ('invitation', 'ticket_slot')),
+  event_category text not null default 'wedding',
+  dress_code text not null default '',
+  age_restriction text not null default '',
   theme_preset text not null default 'classic_aristocratic'
     check (theme_preset in ('classic_aristocratic', 'warm_family', 'evening_night')),
   title text not null,

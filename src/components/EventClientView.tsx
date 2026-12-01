@@ -18,6 +18,8 @@ import {
   Heart,
   MapPin,
   Navigation,
+  ShieldAlert,
+  Shirt,
   Sparkles,
   Ticket,
   Timer,
@@ -27,6 +29,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ArmenianOrnament } from "@/components/ArmenianOrnament";
+import { PhoneInputWithCountry } from "@/components/PhoneInputWithCountry";
 import { HexoraSignatureBar } from "@/components/SiteFooter";
 import {
   BookingPass,
@@ -41,10 +44,8 @@ import {
   formatArmenianTime,
 } from "@/lib/format";
 import { getEventTheme } from "@/lib/themes";
-import {
-  formatPhoneLiveInput,
-  validateGuestContact,
-} from "@/lib/contact-validation";
+import { getEventCategoryConfig } from "@/lib/event-categories";
+import { validateGuestContact } from "@/lib/contact-validation";
 
 const GUEST_PROFILE_STORAGE_KEY = "hexora_guest_profile";
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
@@ -893,6 +894,10 @@ export function EventClientView({
       : [];
 
   const theme = getEventTheme(event.theme_preset);
+  const categoryConfig = getEventCategoryConfig(
+    event.event_category,
+    event.mode
+  );
 
   return (
     <div className={`relative min-h-screen px-4 py-6 sm:py-10 ${theme.pageBg}`}>
@@ -938,12 +943,12 @@ export function EventClientView({
               {isInvitation ? (
                 <>
                   <Sparkles className="h-4 w-4" />
-                  <span>Տոնական հրավիրատոմս</span>
+                  <span>{categoryConfig.label}</span>
                 </>
               ) : (
                 <>
                   <Ticket className="h-4 w-4" />
-                  <span>Միջոցառման ամրագրում</span>
+                  <span>{categoryConfig.label}</span>
                 </>
               )}
             </div>
@@ -955,6 +960,27 @@ export function EventClientView({
             </h1>
 
             <ArmenianOrnament color={theme.ogBorder} className="mt-4" />
+
+            {(event.dress_code?.trim() || event.age_restriction?.trim()) && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                {event.dress_code?.trim() && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[14px] font-semibold ${theme.badgeClass}`}
+                  >
+                    <Shirt className="h-4 w-4 shrink-0" />
+                    <span>Dress code՝ {event.dress_code.trim()}</span>
+                  </span>
+                )}
+                {event.age_restriction?.trim() && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[14px] font-bold ${theme.badgeClass}`}
+                  >
+                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                    <span>Տարիքային սահմանափակում՝ {event.age_restriction.trim()}</span>
+                  </span>
+                )}
+              </div>
+            )}
 
             {invitedGuestName?.trim() && (
               <p
@@ -1256,18 +1282,14 @@ export function EventClientView({
                       />
                     </div>
                     <div>
-                      <label className="block text-[14px] font-semibold text-[#C5CBD8]">
+                      <label className="mb-1.5 block text-[14px] font-semibold text-[#C5CBD8]">
                         Հեռախոսահամար
                       </label>
-                      <input
-                        type="text"
-                        inputMode="tel"
+                      <PhoneInputWithCountry
                         value={editContact}
-                        onChange={(e) =>
-                          setEditContact(formatPhoneLiveInput(e.target.value))
-                        }
-                        placeholder="+374 91 12 34 56"
-                        className={`mt-1.5 min-h-[50px] w-full rounded-xl border-2 px-3.5 text-[17px] focus:outline-none ${theme.inputClass}`}
+                        onChange={setEditContact}
+                        inputClassName={theme.inputClass}
+                        compact
                       />
                     </div>
                     {isInvitation && (
@@ -1506,37 +1528,62 @@ export function EventClientView({
                 </p>
               </div>
 
-              {/* Հյուրերի քանակ (1, 2, 3, 4+) */}
+              {/* Հյուրերի քանակ՝ ընտանիքով կամ խմբով (+1 / +2 հյուր) */}
               {(!isInvitation || rsvpStatus === "attending") && (
                 <div>
-                  <label
-                    className={`flex items-center gap-2 text-[16.5px] font-semibold ${theme.bodyText}`}
-                  >
-                    <Users className={`h-5 w-5 ${theme.accentText}`} />
-                    <span>
-                      {isInvitation ? "Քանի՞ հյուր եք գալու" : "Քանի՞ տեղ եք ուզում"}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      className={`flex items-center gap-2 text-[16.5px] font-semibold ${theme.bodyText}`}
+                    >
+                      <Users className={`h-5 w-5 ${theme.accentText}`} />
+                      <span>
+                        {isInvitation
+                          ? "Ընտանիքով կամ խմբով գրանցում"
+                          : "Քանի՞ տեղ եք ամրագրում"}
+                      </span>
+                    </label>
+                    <span
+                      className={`rounded-full px-3 py-0.5 text-[13px] font-bold ${theme.badgeClass}`}
+                    >
+                      {guestsCount} {guestsCount === 1 ? "տեղ • 1 QR" : `տեղ • ${guestsCount} QR`}
                     </span>
-                  </label>
-                  <div className="mt-2.5 grid grid-cols-4 gap-3">
-                    {([1, 2, 3, 4] as const).map((num) => {
-                      const active = guestsPreset === num;
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {(
+                      [
+                        { num: 1 as const, main: "1 հյուր", sub: "Միայն ես" },
+                        { num: 2 as const, main: "+1 հյուր", sub: "Ընդամենը 2" },
+                        { num: 3 as const, main: "+2 հյուր", sub: "Ընդամենը 3" },
+                        { num: 4 as const, main: "+3 և ավելի", sub: "Ընտանիք / խումբ" },
+                      ]
+                    ).map((opt) => {
+                      const active = guestsPreset === opt.num;
                       return (
                         <button
-                          key={num}
+                          key={opt.num}
                           type="button"
                           onClick={() => {
-                            setGuestsPreset(num);
-                            if (num === 4 && extraGuestsCount < 4) {
+                            setGuestsPreset(opt.num);
+                            if (opt.num === 4 && extraGuestsCount < 4) {
                               setExtraGuestsCount(4);
                             }
                           }}
-                          className={`min-h-[60px] rounded-2xl border-2 text-[22px] font-extrabold transition-all duration-200 cursor-pointer ${
+                          className={`flex min-h-[64px] flex-col items-center justify-center rounded-2xl border-2 px-2 py-2 transition-all duration-200 cursor-pointer ${
                             active
                               ? "border-[#F0C87C] bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.65)]"
                               : theme.secondaryBtn
                           }`}
                         >
-                          {num === 4 ? "4+" : num}
+                          <span className="text-[18px] font-extrabold leading-tight">
+                            {opt.main}
+                          </span>
+                          <span
+                            className={`mt-0.5 text-[12px] font-semibold ${
+                              active ? "text-[#1E160A]" : theme.mutedText
+                            }`}
+                          >
+                            {opt.sub}
+                          </span>
                         </button>
                       );
                     })}
@@ -1684,23 +1731,18 @@ export function EventClientView({
               <div>
                 <label
                   htmlFor="guest-contact"
-                  className={`block text-[17px] font-bold ${theme.headingText}`}
+                  className={`mb-2 block text-[17px] font-bold ${theme.headingText}`}
                 >
                   {isInvitation
                     ? "Հեռախոսահամար (պարտադիր չէ)"
                     : "Հեռախոսահամար"}
                 </label>
-                <input
+                <PhoneInputWithCountry
                   id="guest-contact"
-                  type="text"
-                  inputMode="tel"
                   required={!isInvitation}
                   value={guestContact}
-                  onChange={(e) =>
-                    setGuestContact(formatPhoneLiveInput(e.target.value))
-                  }
-                  placeholder="Օրինակ՝ +374 91 12 34 56"
-                  className={`mt-2 min-h-[58px] w-full rounded-2xl border-2 px-4 text-[19px] transition focus:outline-none ${theme.inputClass}`}
+                  onChange={setGuestContact}
+                  inputClassName={theme.inputClass}
                 />
                 <p className={`mt-1.5 text-[14.5px] ${theme.mutedText}`}>
                   Հեռախոսահամարը տեսնում է միայն կազմակերպիչը և այն չի երևում
