@@ -128,12 +128,19 @@ export function AdminDashboardClient({
   );
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [eventDate, setEventDate] = useState(() => {
-    const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    d.setHours(18, 0, 0, 0);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  });
+  const [eventDate, setEventDate] = useState("");
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    setEventDate((prev) => {
+      if (prev) return prev;
+      const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      d.setHours(18, 0, 0, 0);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    });
+  }, []);
   const [locationName, setLocationName] = useState("");
   const [mapUrl, setMapUrl] = useState("");
   const [isPublic, setIsPublic] = useState(false);
@@ -415,8 +422,8 @@ export function AdminDashboardClient({
       .reduce((sum, b) => sum + b.guests_count, 0);
     const pendingPayments = filteredBookings.filter((b) => {
       if (b.payment_status !== "pending") return false;
-      if (!b.locked_until) return true;
-      return new Date(b.locked_until).getTime() > Date.now();
+      if (!b.locked_until || nowMs === null) return true;
+      return new Date(b.locked_until).getTime() > nowMs;
     }).length;
     const checkedInGuests = filteredBookings
       .filter((b) => b.pass_status === "used")
@@ -432,7 +439,7 @@ export function AdminDashboardClient({
       checkedInGuests,
       remainingSeats,
     };
-  }, [filteredBookings, events, selectedEventFilter]);
+  }, [filteredBookings, events, selectedEventFilter, nowMs]);
 
   const userStats = useMemo(() => {
     const organizers = users.filter((u) => u.role === "organizer").length;
@@ -1075,30 +1082,30 @@ export function AdminDashboardClient({
 
       {/* Վերին գոտի */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0B0D13]/92 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-6 sm:py-3.5">
           <BrandMark />
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <button
               type="button"
               onClick={refreshAll}
               disabled={refreshing}
-              className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E89B54] cursor-pointer"
+              className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E89B54] cursor-pointer"
               title="Թարմացնել տվյալները"
             >
               <RefreshCw
-                className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`}
+                className={`h-4 w-4 sm:h-5 sm:w-5 ${refreshing ? "animate-spin" : ""}`}
               />
             </button>
             <Link
               href="/"
-              className="hidden sm:inline-flex min-h-[48px] items-center rounded-xl border border-white/15 bg-[#121622] px-4 text-[16px] font-medium text-slate-200 hover:border-[#E89B54]"
+              className="hidden sm:inline-flex min-h-[44px] items-center rounded-xl border border-white/15 bg-[#121622] px-4 text-[15px] font-medium text-slate-200 hover:border-[#E89B54]"
             >
               Գլխավոր էջ
             </Link>
             <button
               type="button"
               onClick={handleSignOut}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-white/15 bg-[#121622] px-4 text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
+              className="inline-flex h-9 sm:h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-3 sm:px-4 text-[13.5px] sm:text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
               title="Փակել վահանակը և դուրս գալ"
             >
               <LogOut className="h-4 w-4" />
@@ -1905,9 +1912,10 @@ export function AdminDashboardClient({
                     tableDrafts[booking.id] ?? booking.table_number ?? "";
                   const isBusy = savingBookingId === booking.id;
                   const isLockExpired =
+                    nowMs !== null &&
                     booking.payment_status === "pending" &&
                     booking.locked_until &&
-                    new Date(booking.locked_until).getTime() <= Date.now();
+                    new Date(booking.locked_until).getTime() <= nowMs;
 
                   return (
                     <article

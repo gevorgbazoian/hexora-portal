@@ -45,6 +45,7 @@ const WEEKDAY_INDEX: Record<string, number> = {
 };
 
 function getYerevanParts(isoDate: string) {
+  if (!isoDate || typeof isoDate !== "string") return null;
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return null;
   const parts = YEREVAN_DATE_PARTS.formatToParts(date);

@@ -20,11 +20,16 @@ export function HexoraSignatureBar({
 }
 
 export function SiteFooter() {
+  const currentYear = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Yerevan",
+    year: "numeric",
+  }).format(new Date());
+
   return (
     <footer className="border-t border-white/[0.07] bg-[#06070A] py-11">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 space-y-6">
         <div className="flex flex-col items-center justify-between gap-6 md:flex-row">
-          <BrandMark />
+          <BrandMark showSubtitleOnMobile gradientId="hexoraGoldGradFooter" />
 
           <nav
             aria-label="Ստորին հղումներ"
@@ -46,7 +51,7 @@ export function SiteFooter() {
 
         <div className="border-t border-white/10 pt-5 flex flex-col items-center justify-between gap-2 text-center text-[15px] text-slate-400 sm:flex-row sm:text-left">
           <p>«Ամեն հյուր՝ իր տեղում, ամեն պահ՝ իր ժամին»</p>
-          <p>© {new Date().getFullYear()} HEXORA PORTAL</p>
+          <p>© {currentYear} HEXORA PORTAL</p>
         </div>
       </div>
     </footer>

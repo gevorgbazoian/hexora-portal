@@ -349,12 +349,19 @@ export function OrganizerWorkspaceClient({
   const [ageRestriction, setAgeRestriction] = useState(
     defaultNewMode === "ticket_slot" ? "18+" : ""
   );
-  const [eventDatePart, setEventDatePart] = useState(() => {
-    const d = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  });
+  const [eventDatePart, setEventDatePart] = useState("");
   const [eventTimePart, setEventTimePart] = useState("18:00");
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    setEventDatePart((prev) => {
+      if (prev) return prev;
+      const d = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    });
+  }, []);
   const eventDate = eventDatePart
     ? `${eventDatePart}T${eventTimePart || "18:00"}`
     : "";
@@ -663,8 +670,8 @@ export function OrganizerWorkspaceClient({
 
     const pendingPayments = activeBookings.filter((b) => {
       if (b.payment_status !== "pending") return false;
-      if (!b.locked_until) return true;
-      return new Date(b.locked_until).getTime() > Date.now();
+      if (!b.locked_until || nowMs === null) return true;
+      return new Date(b.locked_until).getTime() > nowMs;
     }).length;
 
     const declinedCount = activeBookings.filter(
@@ -681,7 +688,7 @@ export function OrganizerWorkspaceClient({
       declinedCount,
       remainingSeats,
     };
-  }, [activeBookings, activeEvent]);
+  }, [activeBookings, activeEvent, nowMs]);
 
   // Սեղանների բաշխման հաշվարկ (զբաղված / ազատ տեղեր յուրաքանչյուր սեղանի համար)
   const tableDistribution = useMemo(() => {
@@ -691,9 +698,10 @@ export function OrganizerWorkspaceClient({
         b.rsvp_status === "attending" &&
         b.payment_status !== "rejected" &&
         !(
+          nowMs !== null &&
           b.payment_status === "pending" &&
           b.locked_until &&
-          new Date(b.locked_until).getTime() <= Date.now()
+          new Date(b.locked_until).getTime() <= nowMs
         )
     );
 
@@ -755,7 +763,7 @@ export function OrganizerWorkspaceClient({
     ).length;
 
     return { seatsPerTable, tables, unassigned, assignedCount };
-  }, [activeBookings, activeEvent]);
+  }, [activeBookings, activeEvent, nowMs]);
 
   // Ֆիլտրված հյուրերի ցանկ՝ ըստ նստեցման կարգավիճակի
   const filteredGuestBookings = useMemo(() => {
@@ -789,9 +797,10 @@ export function OrganizerWorkspaceClient({
         continue;
       }
       if (
+        nowMs !== null &&
         b.payment_status === "pending" &&
         b.locked_until &&
-        new Date(b.locked_until).getTime() <= Date.now()
+        new Date(b.locked_until).getTime() <= nowMs
       ) {
         continue;
       }
@@ -1760,9 +1769,9 @@ export function OrganizerWorkspaceClient({
 
       {/* Վերին գոտի */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0B0D13]/92 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-6 sm:py-3.5">
           <BrandMark />
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {organizer && (
               <Link
                 href="/profile"
@@ -1779,26 +1788,27 @@ export function OrganizerWorkspaceClient({
             )}
             <Link
               href="/profile"
-              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-[#DBA354]/40 bg-[#DBA354]/12 px-3.5 text-[14.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20"
+              className="inline-flex h-9 sm:h-11 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DBA354]/40 bg-[#DBA354]/12 px-2.5 sm:px-3.5 text-[12.5px] sm:text-[14.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20"
               title="Իմ պրոֆիլը և տվյալների խմբագրում"
             >
               <UserCheck className="h-4 w-4 shrink-0" />
+              <span className="sm:hidden">Պրոֆիլ</span>
               <span className="hidden sm:inline">Իմ պրոֆիլը</span>
             </Link>
             <button
               type="button"
               onClick={refreshWorkspace}
               disabled={refreshing}
-              className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E89B54] cursor-pointer"
+              className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E89B54] cursor-pointer"
               title="Թարմացնել"
             >
               <RefreshCw
-                className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`}
+                className={`h-4 w-4 sm:h-5 sm:w-5 ${refreshing ? "animate-spin" : ""}`}
               />
             </button>
             <Link
               href="/"
-              className="hidden sm:inline-flex min-h-[48px] items-center rounded-xl border border-white/15 bg-[#121622] px-4 text-[16px] font-medium text-slate-200 hover:border-[#E89B54]"
+              className="hidden sm:inline-flex min-h-[44px] items-center rounded-xl border border-white/15 bg-[#121622] px-4 text-[15px] font-medium text-slate-200 hover:border-[#E89B54]"
             >
               Գլխավոր էջ
             </Link>
@@ -1806,7 +1816,8 @@ export function OrganizerWorkspaceClient({
               <button
                 type="button"
                 onClick={handleOrganizerLogout}
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-white/15 bg-[#121622] px-4 text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
+                className="inline-flex h-9 sm:h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-2.5 sm:px-4 text-[13.5px] sm:text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
+                title="Ելք"
               >
                 <LogOut className="h-4 w-4" />
                 <span className="hidden sm:inline">Ելք</span>
@@ -2568,9 +2579,10 @@ export function OrganizerWorkspaceClient({
                 {filteredGuestBookings.map((booking) => {
                   const isBusy = savingBookingId === booking.id;
                   const isLockExpired =
+                    nowMs !== null &&
                     booking.payment_status === "pending" &&
                     booking.locked_until &&
-                    new Date(booking.locked_until).getTime() <= Date.now();
+                    new Date(booking.locked_until).getTime() <= nowMs;
                   const occupiedSeats = getOccupiedSeatsMap(
                     booking.table_number,
                     booking.id

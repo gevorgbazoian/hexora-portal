@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Sparkles,
   Ticket,
+  User,
   Wand2,
 } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
@@ -42,26 +43,30 @@ export default async function HomePage() {
 
       {/* Վերին ապակե նավիգացիոն գոտի */}
       <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#08090D]/82 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3.5 sm:gap-4 sm:px-6 sm:py-4">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-4">
           <BrandMark />
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <a
               href="#try-now"
-              className="hidden sm:inline-flex min-h-[48px] items-center rounded-xl px-4 text-[16.5px] font-medium text-[#C3C9D6] transition-colors duration-200 hover:bg-white/[0.04] hover:text-[#F5F2EB]"
+              className="hidden md:inline-flex min-h-[46px] items-center rounded-xl px-4 text-[16px] font-medium text-[#C3C9D6] transition-colors duration-200 hover:bg-white/[0.04] hover:text-[#F5F2EB]"
             >
               Օրինակներ
             </a>
             <Link
               href="/profile"
-              className="inline-flex min-h-[44px] items-center rounded-xl border border-[#DBA354]/30 bg-[#DBA354]/[0.08] px-3 text-[13.5px] font-semibold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/16 sm:min-h-[48px] sm:px-4 sm:text-[15.5px]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/[0.09] px-2.5 text-[12.5px] font-semibold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/18 sm:min-h-[46px] sm:px-4 sm:text-[15px]"
+              aria-label="Իմ պրոֆիլը"
             >
-              Իմ պրոֆիլը
+              <User className="h-3.5 w-3.5 shrink-0 text-[#E8BA6B] sm:h-4 sm:w-4" />
+              <span className="sm:hidden">Պրոֆիլ</span>
+              <span className="hidden sm:inline">Իմ պրոֆիլը</span>
             </Link>
             <Link
               href="/organizer"
-              className="btn-secondary-dark inline-flex items-center justify-center whitespace-nowrap px-3 text-[13.5px] sm:px-5 sm:text-[16px]"
+              className="btn-secondary-dark inline-flex !min-h-[38px] items-center justify-center whitespace-nowrap !rounded-xl px-2.5 !text-[12.5px] sm:!min-h-[46px] sm:!rounded-[15px] sm:px-5 sm:!text-[15.5px]"
             >
-              Իմ կաբինետը
+              <span className="sm:hidden">Կաբինետ</span>
+              <span className="hidden sm:inline">Իմ կաբինետը</span>
             </Link>
           </div>
         </div>

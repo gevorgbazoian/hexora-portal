@@ -447,14 +447,14 @@ export function UserProfileClient({
     <div className="min-h-screen bg-[#08090D] text-[#F5F2EB] pb-16">
       {/* Վերին նավիգացիա */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0D13]/92 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-3.5">
           <BrandMark />
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => syncFromServer(allPassCodes)}
               disabled={loading}
-              className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
+              className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
               title="Թարմացնել պրոֆիլը"
             >
               <RefreshCw
@@ -463,14 +463,15 @@ export function UserProfileClient({
             </button>
             <Link
               href="/organizer"
-              className="btn-secondary-dark inline-flex min-h-[44px] items-center gap-1.5 px-3.5 text-[14px] sm:px-4 sm:text-[15px]"
+              className="btn-secondary-dark inline-flex !min-h-[38px] items-center gap-1.5 whitespace-nowrap !rounded-xl px-2.5 !text-[12.5px] sm:!min-h-[44px] sm:!rounded-[15px] sm:px-4 sm:!text-[15px]"
             >
-              <Sparkles className="h-4 w-4 text-[#E8BA6B]" />
-              <span>Իմ կաբինետը</span>
+              <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#E8BA6B] shrink-0" />
+              <span className="sm:hidden">Կաբինետ</span>
+              <span className="hidden sm:inline">Իմ կաբինետը</span>
             </Link>
             <Link
               href="/"
-              className="hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-3.5 text-[14px] font-medium text-slate-200 hover:border-[#E8BA6B]"
+              className="hidden sm:inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#121622] px-3.5 text-[14px] font-medium text-slate-200 hover:border-[#E8BA6B]"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Գլխավոր</span>

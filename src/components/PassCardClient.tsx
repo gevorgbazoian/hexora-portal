@@ -30,7 +30,7 @@ import {
   formatArmenianTime,
 } from "@/lib/format";
 
-function getStatusInfo(item: PublicPassItem) {
+function getStatusInfo(item: PublicPassItem, nowMs: number | null) {
   if (item.payment_status === "rejected" || item.rsvp_status === "declined") {
     return {
       label: "Մերժված անցագիր",
@@ -59,9 +59,10 @@ function getStatusInfo(item: PublicPassItem) {
     };
   }
   const isExpired =
+    nowMs !== null &&
     item.payment_status === "pending" &&
     item.locked_until &&
-    new Date(item.locked_until).getTime() <= Date.now();
+    new Date(item.locked_until).getTime() <= nowMs;
   if (isExpired) {
     return {
       label: "Ամրագրման ժամանակը լրացել է",
@@ -113,6 +114,11 @@ export function PassCardClient({
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [savingCode, setSavingCode] = useState<string | null>(null);
   const [sharedCode, setSharedCode] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, []);
 
   const visiblePasses: PublicPassItem[] = singleOnly
     ? [pass]
@@ -187,7 +193,7 @@ export function PassCardClient({
     setSavingCode(item.pass_code);
 
     try {
-      const statusInfo = getStatusInfo(item);
+      const statusInfo = getStatusInfo(item, Date.now());
       const width = 900;
       const height = 1420;
       const canvas = document.createElement("canvas");
@@ -406,7 +412,7 @@ export function PassCardClient({
 
         {/* Յուրաքանչյուր հյուրի առանձին մուգ օբսիդիանային ապակե QR անցագրի քարտը */}
         {visiblePasses.map((item) => {
-          const statusInfo = getStatusInfo(item);
+          const statusInfo = getStatusInfo(item, nowMs);
           const StatusIcon = statusInfo.icon;
           const qrDataUrl = qrMap[item.pass_code] || "";
 

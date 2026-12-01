@@ -1,11 +1,20 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
-const appUrl =
-  process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000";
+function resolveMetadataBase(): URL {
+  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (raw) {
+    try {
+      return new URL(raw.startsWith("http") ? raw : `https://${raw}`);
+    } catch {
+      // fallback below
+    }
+  }
+  return new URL("http://localhost:3000");
+}
 
 export const metadata: Metadata = {
-  metadataBase: new URL(appUrl),
+  metadataBase: resolveMetadataBase(),
   title: "HEXORA PORTAL — Հրավիրիր սրտանց, կազմակերպիր անթերի",
   description:
     "Թվային հրավիրատոմսեր, միջոցառումների ամրագրում և անհատական QR անցագրեր՝ մեկ միասնական հարթակում։",
@@ -37,7 +46,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="hy">
+    <html lang="hy" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
@@ -50,7 +59,10 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen bg-[#08090D] text-[#F5F2EB] antialiased">
+      <body
+        suppressHydrationWarning
+        className="min-h-screen bg-[#08090D] text-[#F5F2EB] antialiased"
+      >
         {children}
       </body>
     </html>
