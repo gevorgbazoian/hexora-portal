@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createBooking, listAdminBookings } from "@/lib/db/repository";
+import {
+  createBooking,
+  listAdminBookings,
+  SeatConflictError,
+} from "@/lib/db/repository";
 import { isAdminRequestAuthenticated } from "@/lib/admin-auth";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +55,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
+    if (error instanceof SeatConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     const msg =
       error instanceof Error
         ? error.message

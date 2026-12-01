@@ -41,6 +41,7 @@ export interface PortalEvent {
   owner_id: string | null;
   organizer_id: string | null;
   manage_token: string;
+  manage_pin?: string;
   slug: string;
   mode: EventMode;
   theme_preset: EventThemePreset;
@@ -114,8 +115,9 @@ export interface PublicPassItem {
   guests_count: number;
   rsvp_status: RsvpStatus;
   wish_text: string;
-  // ԿԱՐԵՎՈՐ — table_number և seat_number դաշտերը դիտավորյալ բացակայում են հանրային անցագրից,
-  // որպեսզի կազմակերպիչը կարողանա ցանկացած պահի փոխել նստեցման պլանը՝ առանց QR-ները փոխելու։
+  // Սեղան/աթոռ դաշտերը չեն ուղարկվում /p/:code էջում, բայց կարող են ներառվել հյուրի վերադարձի դիտման մեջ (/e/:slug)
+  table_number?: string | null;
+  seat_number?: string | null;
   payment_status: PaymentStatus;
   locked_until: string | null;
   pass_status: PassStatus;

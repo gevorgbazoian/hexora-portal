@@ -3,14 +3,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import QRCode from "qrcode";
 import {
   ArrowLeft,
+  ArrowRight,
   Calendar,
   CalendarPlus,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  Edit3,
+  ExternalLink,
   Heart,
   MapPin,
   Navigation,
@@ -18,12 +22,17 @@ import {
   Ticket,
   Timer,
   Upload,
+  UserPlus,
   Users,
   XCircle,
 } from "lucide-react";
 import { ArmenianOrnament } from "@/components/ArmenianOrnament";
 import { HexoraSignatureBar } from "@/components/SiteFooter";
-import { BookingPass, EventWithAvailability } from "@/types/portal";
+import {
+  BookingPass,
+  EventWithAvailability,
+  PublicPassView,
+} from "@/types/portal";
 import {
   buildGoogleMapsUrl,
   buildYandexMapsUrl,
@@ -36,6 +45,29 @@ import {
   formatPhoneLiveInput,
   validateGuestContact,
 } from "@/lib/contact-validation";
+
+const GUEST_PROFILE_STORAGE_KEY = "hexora_guest_profile";
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+const ALLOWED_RECEIPT_MIME = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+]);
+const ALLOWED_RECEIPT_EXT = /\.(jpe?g|png|webp|pdf)$/i;
+
+interface SavedEventPassMeta {
+  passCode: string;
+  groupCode: string;
+  guestName: string;
+  guestContact: string;
+  wishText?: string;
+}
+
+function getEventPassStorageKey(slug: string): string {
+  return `hexora_event_pass_${slug}`;
+}
 
 interface PendingPaymentState {
   booking: BookingPass;
@@ -88,8 +120,193 @@ export function EventClientView({
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [confirmingPay, setConfirmingPay] = useState(false);
 
+  // Վերադարձող հյուրի պահպանված անցագրի և խմբագրման վիճակներ (localStorage)
+  const [savedPass, setSavedPass] = useState<PublicPassView | null>(null);
+  const [savedPassQr, setSavedPassQr] = useState<string>("");
+  const [savedContactLocal, setSavedContactLocal] = useState<string>("");
+  const [registeringNewGuest, setRegisteringNewGuest] = useState(false);
+  const [editingPass, setEditingPass] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editContact, setEditContact] = useState("");
+  const [editWish, setEditWish] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editFeedback, setEditFeedback] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+
   const guestsCount = guestsPreset === 4 ? extraGuestsCount : guestsPreset;
   const isInvitation = event.mode === "invitation";
+
+  function persistGuestProfile(name: string, contact: string) {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        GUEST_PROFILE_STORAGE_KEY,
+        JSON.stringify({
+          guestName: name.trim(),
+          guestContact: contact.trim(),
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function persistEventPass(meta: SavedEventPassMeta) {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        getEventPassStorageKey(event.slug),
+        JSON.stringify(meta)
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  // Ավտոմատ բեռնում ենք հյուրի պրոֆիլը և այս միջոցառման արդեն ստեղծված անցագիրը
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    try {
+      const rawProfile = window.localStorage.getItem(GUEST_PROFILE_STORAGE_KEY);
+      if (rawProfile) {
+        const parsed = JSON.parse(rawProfile) as {
+          guestName?: string;
+          guestContact?: string;
+        };
+        if (!invitedGuestName?.trim() && parsed.guestName) {
+          setGuestName((prev) => prev || parsed.guestName || "");
+        }
+        if (parsed.guestContact) {
+          setGuestContact((prev) => prev || parsed.guestContact || "");
+        }
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+
+    let cancelled = false;
+    async function loadSavedPass() {
+      try {
+        const rawPass = window.localStorage.getItem(
+          getEventPassStorageKey(event.slug)
+        );
+        if (!rawPass) return;
+        const parsed = JSON.parse(rawPass) as SavedEventPassMeta;
+        if (!parsed?.passCode) return;
+
+        setSavedContactLocal(parsed.guestContact || "");
+
+        const res = await fetch(
+          `/api/passes/${encodeURIComponent(parsed.passCode)}?include_seat=1`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const passData = data?.pass as PublicPassView | undefined;
+        if (
+          !passData ||
+          passData.rsvp_status === "declined" ||
+          passData.payment_status === "rejected"
+        ) {
+          return;
+        }
+        if (!cancelled) {
+          setSavedPass(passData);
+          setEditName(passData.guest_name);
+          setEditContact(parsed.guestContact || "");
+          setEditWish(passData.wish_text || "");
+        }
+      } catch {
+        // ignore network/storage errors
+      }
+    }
+
+    loadSavedPass();
+    return () => {
+      cancelled = true;
+    };
+  }, [event.slug, invitedGuestName]);
+
+  // Գեներացնում ենք վերադարձող հյուրի QR պատկերը
+  useEffect(() => {
+    if (!savedPass?.pass_code) {
+      setSavedPassQr("");
+      return;
+    }
+    let cancelled = false;
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "";
+    const payload = origin
+      ? `${origin}/p/${savedPass.pass_code}?single=1`
+      : savedPass.pass_code;
+    QRCode.toDataURL(payload, {
+      width: 480,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#111827", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (!cancelled) setSavedPassQr(url);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [savedPass?.pass_code]);
+
+  async function handleSavePassEdits(e: React.FormEvent) {
+    e.preventDefault();
+    if (!savedPass) return;
+    setEditError(null);
+    setEditFeedback(null);
+
+    if (editName.trim().length < 2) {
+      setEditError("Խնդրում ենք մուտքագրել առնվազն 2 նիշից բաղկացած անուն։");
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const res = await fetch(
+        `/api/passes/${encodeURIComponent(savedPass.pass_code)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guest_name: editName.trim(),
+            guest_contact: editContact.trim(),
+            wish_text: editWish.trim(),
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Չհաջողվեց պահպանել փոփոխությունները։");
+        setSavingEdit(false);
+        return;
+      }
+      if (data.pass) {
+        setSavedPass(data.pass);
+        setSavedContactLocal(editContact.trim());
+        persistGuestProfile(editName.trim(), editContact.trim());
+        persistEventPass({
+          passCode: data.pass.pass_code,
+          groupCode: data.pass.group_code,
+          guestName: data.pass.guest_name,
+          guestContact: editContact.trim(),
+          wishText: data.pass.wish_text || "",
+        });
+      }
+      setEditingPass(false);
+      setEditFeedback("Ձեր տվյալները հաջողությամբ թարմացվեցին։");
+      setTimeout(() => setEditFeedback(null), 3500);
+    } catch {
+      setEditError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
 
   function handleCompanionNameChange(companionIndex: number, value: string) {
     setCompanionNames((prev) => {
@@ -265,9 +482,37 @@ export function EventClientView({
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setErrorMsg(null);
     const file = e.target.files?.[0] || null;
+    if (!file) {
+      setReceiptFile(null);
+      setReceiptPreview(null);
+      return;
+    }
+
+    if (file.size > MAX_RECEIPT_BYTES) {
+      setErrorMsg("Անդորրագրի ֆայլի չափը չպետք է գերազանցի 5 ՄԲ-ը։");
+      setReceiptFile(null);
+      setReceiptPreview(null);
+      e.target.value = "";
+      return;
+    }
+
+    const mime = (file.type || "").toLowerCase();
+    const validType =
+      ALLOWED_RECEIPT_MIME.has(mime) || ALLOWED_RECEIPT_EXT.test(file.name || "");
+    if (!validType) {
+      setErrorMsg(
+        "Թույլատրվում են միայն JPG, PNG, WEBP նկարներ կամ PDF անդորրագիր։"
+      );
+      setReceiptFile(null);
+      setReceiptPreview(null);
+      e.target.value = "";
+      return;
+    }
+
     setReceiptFile(file);
-    if (file && file.type.startsWith("image/")) {
+    if (file.type.startsWith("image/")) {
       const url = URL.createObjectURL(file);
       setReceiptPreview(url);
     } else {
@@ -335,12 +580,25 @@ export function EventClientView({
 
       const createdBooking = data.booking as BookingPass;
 
+      // Պահպանում ենք հյուրի անունն ու հեռախոսահամարը localStorage-ում՝ հաջորդ բացման համար
+      persistGuestProfile(guestName.trim(), guestContact.trim());
+
       // Եթե հյուրը չի կարող գալ հրավիրատոմսին
       if (isInvitation && rsvpStatus === "declined") {
         setDeclinedDone(true);
         setSubmitting(false);
         return;
       }
+
+      // Պահպանում ենք այս միջոցառման QR անցագիրը localStorage-ում՝ կրկին բացելիս անմիջապես ցուցադրելու համար
+      persistEventPass({
+        passCode: createdBooking.pass_code,
+        groupCode:
+          data.group_code || createdBooking.group_code || createdBooking.order_code,
+        guestName: createdBooking.guest_name,
+        guestContact: guestContact.trim(),
+        wishText: wishText.trim(),
+      });
 
       // Եթե վճարովի միջոցառում է՝ անցնում ենք վճարման քայլին (15 րոպե պահումով)
       if (createdBooking.payment_status === "pending" && data.total_amount_amd > 0) {
@@ -367,13 +625,19 @@ export function EventClientView({
   async function handleConfirmPayment() {
     if (!pendingPayment) return;
     setErrorMsg(null);
+
+    if (!receiptFile) {
+      setErrorMsg(
+        "Վճարովի միջոցառման համար պարտադիր է կցել վճարման անդորրագիրը (JPG, PNG կամ PDF՝ մինչև 5 ՄԲ)։"
+      );
+      return;
+    }
+
     setConfirmingPay(true);
 
     try {
       const formData = new FormData();
-      if (receiptFile) {
-        formData.append("receipt", receiptFile);
-      }
+      formData.append("receipt", receiptFile);
 
       const res = await fetch(
         `/api/bookings/${pendingPayment.booking.id}/pay`,
@@ -389,6 +653,14 @@ export function EventClientView({
         setConfirmingPay(false);
         return;
       }
+
+      persistEventPass({
+        passCode: pendingPayment.booking.pass_code,
+        groupCode: pendingPayment.groupCode,
+        guestName: pendingPayment.booking.guest_name,
+        guestContact: guestContact.trim(),
+        wishText: wishText.trim(),
+      });
 
       router.push(`/p/${pendingPayment.booking.pass_code}`);
     } catch {
@@ -514,24 +786,29 @@ export function EventClientView({
               </p>
             </div>
 
-            {/* Կտրոն կցելու դաշտ */}
+            {/* Կտրոն կցելու պարտադիր դաշտ */}
             <div className="mt-5">
-              <label className="block text-[17px] font-bold text-[#FAF6EE]">
-                Կցել վճարման կտրոնը (նկար կամ փաստաթուղթ)
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-[17px] font-bold text-[#FAF6EE]">
+                  Կցել վճարման անդորրագիրը
+                </label>
+                <span className="rounded-full border border-[#DBA354]/45 bg-[#DBA354]/14 px-3 py-0.5 text-[13px] font-bold text-[#F3D192]">
+                  Պարտադիր • մինչև 5 ՄԲ
+                </span>
+              </div>
               <label className="mt-2.5 flex min-h-[116px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#DBA354]/45 bg-[#0B0D14]/75 p-5 text-center transition hover:border-[#E8BA6B]/80 hover:bg-[#DBA354]/[0.06]">
                 <Upload className="h-8 w-8 text-[#ECC074]" />
                 <span className="mt-2 text-[17px] font-semibold text-[#FAF6EE]">
                   {receiptFile
                     ? receiptFile.name
-                    : "Սեղմեք՝ կտրոնի նկարը ընտրելու համար"}
+                    : "Սեղմեք՝ անդորրագրի նկարը կամ PDF-ը ընտրելու համար"}
                 </span>
                 <span className="mt-1 text-[14px] text-[#98A0B3]">
-                  Հեռախոսի սքրինշոթ կամ բանկային կտրոն
+                  JPG, PNG, WEBP կամ PDF • Առանց կտրոնի հնարավոր չէ հաստատել
                 </span>
                 <input
                   type="file"
-                  accept="image/*,application/pdf"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -558,12 +835,16 @@ export function EventClientView({
             <button
               type="button"
               onClick={handleConfirmPayment}
-              disabled={confirmingPay || secondsLeft === 0}
-              className="btn-brand mt-6 flex w-full items-center justify-center gap-2 px-6 text-[19px] cursor-pointer"
+              disabled={confirmingPay || secondsLeft === 0 || !receiptFile}
+              className="btn-brand mt-6 flex w-full items-center justify-center gap-2 px-6 text-[19px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <CheckCircle2 className="h-6 w-6" />
               <span>
-                {confirmingPay ? "Ուղարկվում է..." : "Վճարել եմ"}
+                {confirmingPay
+                  ? "Ուղարկվում է..."
+                  : receiptFile
+                  ? "Վճարել եմ • Ուղարկել հաստատման"
+                  : "Նախ կցեք վճարման անդորրագիրը"}
               </span>
             </button>
 
@@ -870,20 +1151,251 @@ export function EventClientView({
             </div>
           )}
 
-          {/* Ձևաթուղթ (3 պարզ քայլ՝ առանց գրանցման) */}
-          <form onSubmit={handleSubmitBooking} className="mt-7 space-y-6">
-            <div className={`border-t pt-6 ${theme.dividerClass}`}>
-              <h2
-                className={`font-serif-armenian text-[25px] font-bold sm:text-[27px] ${theme.headingText}`}
-              >
-                {isInvitation
-                  ? "Հաստատեք Ձեր մասնակցությունը"
-                  : "Ամրագրեք Ձեր տեղը"}
-              </h2>
-              <p className={`mt-1 text-[16.5px] ${theme.bodyText}`}>
-                Ընդամենը 3 պարզ քայլ՝ առանց գրանցման և բարդ գործողությունների։
-              </p>
+          {/* ՎԵՐԱԴԱՐՁՈՂ ՀՅՈՒՐԻ ԱՐԴԵՆ ԳԵՆԵՐԱՑՎԱԾ QR ԱՆՑԱԳԻՐԸ ԿԱՄ ԳՐԱՆՑՄԱՆ ՁԵՎԱԹՈՒՂԹԸ */}
+          {savedPass && !registeringNewGuest ? (
+            <div className={`mt-7 space-y-5 border-t pt-6 ${theme.dividerClass}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <span className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/45 bg-[#10B981]/15 px-4 py-1.5 text-[14.5px] font-bold text-[#6EE7B7]">
+                  <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
+                  <span>
+                    {savedPass.pass_status === "used"
+                      ? "Անցագիրն օգտագործված է"
+                      : savedPass.pass_status === "active"
+                      ? "Ձեր QR անցագիրն ակտիվ է"
+                      : "Սպասում է հաստատման"}
+                  </span>
+                </span>
+                <span className="text-[14.5px] font-bold text-[#ECC074]">
+                  #{savedPass.order_code}
+                </span>
+              </div>
+
+              <div className="rounded-3xl border border-[#DBA354]/35 bg-[#0B0D14]/88 p-5 sm:p-6 space-y-5 text-center">
+                <div>
+                  <p className="text-[14px] font-medium text-[#98A0B3]">
+                    Գրանցված հյուր
+                  </p>
+                  <h2 className="font-serif-armenian mt-1 text-[26px] font-bold text-[#FAF6EE]">
+                    {savedPass.guest_name}
+                  </h2>
+                  {savedPass.group_size > 1 && (
+                    <p className="mt-1 text-[14.5px] text-[#C5CBD8]">
+                      Խմբային պատվեր՝ {savedPass.group_size} հյուր (յուրաքանչյուրն
+                      իր անհատական QR-ով)
+                    </p>
+                  )}
+                </div>
+
+                {/* Կենդանի QR պատկեր */}
+                <div className="flex flex-col items-center">
+                  <div className="rounded-3xl border border-[#E8BA6B]/55 bg-[#F6F1E7] p-3.5 shadow-[0_14px_34px_-12px_rgba(0,0,0,0.75)]">
+                    {savedPassQr ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={savedPassQr}
+                        alt={`QR անցագիր ${savedPass.pass_code}`}
+                        className="h-48 w-48 rounded-xl sm:h-56 sm:w-56"
+                      />
+                    ) : (
+                      <div className="flex h-48 w-48 items-center justify-center text-[15px] text-[#6B7280]">
+                        Պատրաստվում է...
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Սեղանի / տեղի տվյալներ */}
+                <div className="rounded-2xl border border-[#DBA354]/35 bg-[#DBA354]/[0.09] px-4 py-3.5">
+                  <p className="text-[13.5px] font-semibold text-[#C8B898]">
+                    Ձեր սեղանն ու տեղը
+                  </p>
+                  {savedPass.table_number ? (
+                    <p className="mt-1 text-[20px] font-extrabold text-[#F3D192]">
+                      {savedPass.table_number}
+                      {savedPass.seat_number
+                        ? ` • Աթոռ № ${savedPass.seat_number}`
+                        : ""}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[15.5px] font-semibold text-[#E8DEC9]">
+                      Տեղը դեռ նշանակված չէ • Կնշանակվի կազմակերպչի կողմից
+                    </p>
+                  )}
+                  {savedPass.slot_label && (
+                    <p className="mt-1 text-[14px] text-[#B8BECB]">
+                      Ընտրված ժամ՝ {savedPass.slot_label}
+                    </p>
+                  )}
+                </div>
+
+                {editFeedback && (
+                  <div className="rounded-2xl border border-[#10B981]/40 bg-[#10B981]/14 px-4 py-3 text-[15px] font-semibold text-[#6EE7B7]">
+                    {editFeedback}
+                  </div>
+                )}
+
+                {/* Տվյալների խմբագրման ներկառուցված ձևաթուղթ */}
+                {editingPass ? (
+                  <form
+                    onSubmit={handleSavePassEdits}
+                    className="space-y-3.5 rounded-2xl border border-white/12 bg-[#11141E] p-4 text-left"
+                  >
+                    <p className="text-[16px] font-bold text-[#FAF6EE]">
+                      Խմբագրել Ձեր տվյալները
+                    </p>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#C5CBD8]">
+                        Անուն և ազգանուն
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className={`mt-1.5 min-h-[50px] w-full rounded-xl border-2 px-3.5 text-[17px] focus:outline-none ${theme.inputClass}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[14px] font-semibold text-[#C5CBD8]">
+                        Հեռախոսահամար
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="tel"
+                        value={editContact}
+                        onChange={(e) =>
+                          setEditContact(formatPhoneLiveInput(e.target.value))
+                        }
+                        placeholder="+374 91 12 34 56"
+                        className={`mt-1.5 min-h-[50px] w-full rounded-xl border-2 px-3.5 text-[17px] focus:outline-none ${theme.inputClass}`}
+                      />
+                    </div>
+                    {isInvitation && (
+                      <div>
+                        <label className="block text-[14px] font-semibold text-[#C5CBD8]">
+                          Բարեմաղթանք
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={editWish}
+                          onChange={(e) => setEditWish(e.target.value)}
+                          className={`mt-1.5 w-full rounded-xl border-2 p-3 text-[16px] focus:outline-none ${theme.inputClass}`}
+                        />
+                      </div>
+                    )}
+                    {editError && (
+                      <p className="text-[14.5px] font-semibold text-[#FCA5A5]">
+                        {editError}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2.5 pt-1">
+                      <button
+                        type="submit"
+                        disabled={savingEdit}
+                        className="btn-brand flex-1 min-h-[48px] px-4 text-[16px] cursor-pointer"
+                      >
+                        {savingEdit ? "Պահպանվում է..." : "Պահպանել փոփոխությունը"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPass(false);
+                          setEditError(null);
+                        }}
+                        className="btn-secondary-dark min-h-[48px] px-4 text-[15.5px] cursor-pointer"
+                      >
+                        Չեղարկել
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-3 pt-1">
+                    <Link
+                      href={`/p/${savedPass.pass_code}`}
+                      className="btn-brand flex min-h-[56px] w-full items-center justify-center gap-2 px-5 text-[18px]"
+                    >
+                      <ExternalLink className="h-5 w-5" />
+                      <span>Բացել և պահպանել անցագիրը</span>
+                    </Link>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditName(savedPass.guest_name);
+                          setEditContact(savedContactLocal);
+                          setEditWish(savedPass.wish_text || "");
+                          setEditingPass(true);
+                        }}
+                        className="btn-secondary-dark inline-flex min-h-[52px] items-center justify-center gap-2 px-4 text-[15.5px] cursor-pointer"
+                      >
+                        <Edit3 className="h-4.5 w-4.5 text-[#E8BA6B]" />
+                        <span>Խմբագրել տվյալները</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegisteringNewGuest(true);
+                          setGuestName("");
+                          setCompanionNames([]);
+                          setGuestsPreset(1);
+                          setWishText("");
+                          setErrorMsg(null);
+                        }}
+                        className="btn-secondary-dark inline-flex min-h-[52px] items-center justify-center gap-2 px-4 text-[15.5px] cursor-pointer"
+                      >
+                        <UserPlus className="h-4.5 w-4.5 text-[#E8BA6B]" />
+                        <span>Նոր հյուր գրանցել</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Viral Loop CTA վերադարձող հյուրի քարտի տակ */}
+              <div className="rounded-2xl border border-[#DBA354]/30 bg-[#DBA354]/[0.06] p-4.5 text-center space-y-2.5">
+                <p className="text-[15px] font-semibold text-[#E8DEC9]">
+                  Պլանավորո՞ւմ եք Ձեր միջոցառումը կամ տոնը
+                </p>
+                <Link
+                  href="/organizer?create=invitation"
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[#DBA354]/50 bg-[#DBA354]/14 px-5 text-[15.5px] font-bold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/22"
+                >
+                  <span>Ստեղծիր քո միջոցառումը Hexora-ով</span>
+                  <ArrowRight className="h-4.5 w-4.5" />
+                </Link>
+              </div>
             </div>
+          ) : (
+            <form onSubmit={handleSubmitBooking} className="mt-7 space-y-6">
+              {savedPass && registeringNewGuest && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DBA354]/35 bg-[#DBA354]/[0.08] px-4 py-3">
+                  <span className="text-[14.5px] font-semibold text-[#F3D192]">
+                    Գրանցում եք նոր հյուրի (Ձեր անցագիրը պահպանված է)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRegisteringNewGuest(false)}
+                    className="text-[14.5px] font-bold text-[#ECC074] underline underline-offset-4 cursor-pointer"
+                  >
+                    Տեսնել իմ QR անցագիրը
+                  </button>
+                </div>
+              )}
+
+              <div className={`border-t pt-6 ${theme.dividerClass}`}>
+                <h2
+                  className={`font-serif-armenian text-[25px] font-bold sm:text-[27px] ${theme.headingText}`}
+                >
+                  {isInvitation
+                    ? "Հաստատեք Ձեր մասնակցությունը"
+                    : "Ամրագրեք Ձեր տեղը"}
+                </h2>
+                <p className={`mt-1 text-[16.5px] ${theme.bodyText}`}>
+                  Ընդամենը 3 պարզ քայլ՝ առանց գրանցման և բարդ գործողությունների։
+                </p>
+              </div>
 
             {/* ՔԱՅԼ 1՝ Մասնակցություն կամ հարմար ժամի ընտրություն */}
             {isInvitation ? (
@@ -1268,7 +1780,8 @@ export function EventClientView({
                 <span>Ամրագրել և ստանալ անցագիր</span>
               )}
             </button>
-          </form>
+            </form>
+          )}
         </article>
 
         <HexoraSignatureBar compact />

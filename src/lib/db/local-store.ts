@@ -116,6 +116,10 @@ export function readLocalStore(): LocalDatabaseState {
         next.manage_token = generateManageToken();
         dirty = true;
       }
+      if (!next.manage_pin) {
+        next.manage_pin = String(Math.floor(1000 + Math.random() * 9000));
+        dirty = true;
+      }
       if (next.organizer_id === undefined) {
         next.organizer_id = null;
         dirty = true;

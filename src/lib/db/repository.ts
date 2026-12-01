@@ -35,6 +35,7 @@ import {
   isBookingHoldingSeat,
 } from "@/lib/format";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase";
+import { uploadReceiptToCloudinary } from "@/lib/cloud-storage";
 import {
   ensurePostgresReady,
   isPostgresConfigured,
@@ -370,6 +371,7 @@ export async function createEvent(
   );
   const slug = createCleanSlug(input.title);
   const manageToken = generateManageToken();
+  const managePin = String(crypto.randomInt(1000, 10000));
 
   if (isPostgresConfigured()) {
     const pool = await ensurePostgresReady();
@@ -377,19 +379,20 @@ export async function createEvent(
     const createdAt = new Date().toISOString();
     const evRes = await pool.query(
       `insert into public.events (
-        id, owner_id, organizer_id, manage_token, slug, mode, theme_preset,
+        id, owner_id, organizer_id, manage_token, manage_pin, slug, mode, theme_preset,
         title, description, event_date, location_name, map_url,
         is_public, is_demo, total_capacity, table_capacity,
         price_amd, service_fee_amd, payment_details, organizer_telegram,
         schedule_items, created_at
       ) values (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23
       ) returning *`,
       [
         id,
         input.owner_id || null,
         input.organizer_id || null,
         manageToken,
+        managePin,
         slug,
         input.mode,
         themePreset,
@@ -434,6 +437,7 @@ export async function createEvent(
         owner_id: input.owner_id || null,
         organizer_id: input.organizer_id || null,
         manage_token: manageToken,
+        manage_pin: managePin,
         slug,
         mode: input.mode,
         theme_preset: themePreset,
@@ -483,6 +487,7 @@ export async function createEvent(
     owner_id: input.owner_id || "local-organizer",
     organizer_id: input.organizer_id || null,
     manage_token: manageToken,
+    manage_pin: managePin,
     slug,
     mode: input.mode,
     theme_preset: themePreset,
@@ -682,53 +687,100 @@ export async function createBooking(input: CreateBookingInput): Promise<{
 
   if (isPostgresConfigured()) {
     const pool = await ensurePostgresReady();
-    const insertedPasses: BookingPass[] = [];
-    for (const r of rowsToCreate) {
-      const passId = crypto.randomUUID();
-      const res = await pool.query(
-        `insert into public.bookings_passes (
-          id, event_id, slot_id, group_code, guest_index, group_size,
-          order_code, pass_code, guest_name, guest_contact, guests_count,
-          rsvp_status, wish_text, table_number, seat_number,
-          payment_status, receipt_url, locked_until, pass_status,
-          checked_in_at, created_at
-        ) values (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21
-        ) returning *`,
-        [
-          passId,
-          r.event_id,
-          r.slot_id,
-          r.group_code,
-          r.guest_index,
-          r.group_size,
-          r.order_code,
-          r.pass_code,
-          r.guest_name,
-          r.guest_contact,
-          r.guests_count,
-          r.rsvp_status,
-          r.wish_text,
-          r.table_number,
-          r.seat_number,
-          r.payment_status,
-          r.receipt_url,
-          r.locked_until,
-          r.pass_status,
-          r.checked_in_at,
-          createdAt,
-        ]
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      // Տողի արգելափակում (FOR UPDATE)՝ միաժամանակյա ամրագրումների race condition-ը բացառելու համար
+      await client.query(
+        "select id from public.events where id = $1 for update",
+        [event.id]
       );
-      insertedPasses.push(mapPgBooking(res.rows[0]));
+
+      if (event.mode === "ticket_slot" && rsvpStatus === "attending") {
+        const [slotsRes, bookingsRes] = await Promise.all([
+          client.query("select * from public.slots where event_id = $1", [
+            event.id,
+          ]),
+          client.query(
+            "select * from public.bookings_passes where event_id = $1",
+            [event.id]
+          ),
+        ]);
+        const freshAvail = computeEventAvailability(
+          event,
+          slotsRes.rows.map(mapPgSlot),
+          bookingsRes.rows.map(mapPgBooking)
+        );
+
+        if (chosenSlotId) {
+          const freshSlot = freshAvail.slots.find((s) => s.id === chosenSlotId);
+          if (!freshSlot || freshSlot.remaining_count < requestedCount) {
+            throw new SeatConflictError(
+              "Այս տեղը հենց նոր զբաղեցվեց, ընտրեք այլ տեղ"
+            );
+          }
+        } else if (freshAvail.remaining_count < requestedCount) {
+          throw new SeatConflictError(
+            "Այս տեղը հենց նոր զբաղեցվեց, ընտրեք այլ տեղ"
+          );
+        }
+      }
+
+      const insertedPasses: BookingPass[] = [];
+      for (const r of rowsToCreate) {
+        const passId = crypto.randomUUID();
+        const res = await client.query(
+          `insert into public.bookings_passes (
+            id, event_id, slot_id, group_code, guest_index, group_size,
+            order_code, pass_code, guest_name, guest_contact, guests_count,
+            rsvp_status, wish_text, table_number, seat_number,
+            payment_status, receipt_url, locked_until, pass_status,
+            checked_in_at, created_at
+          ) values (
+            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21
+          ) returning *`,
+          [
+            passId,
+            r.event_id,
+            r.slot_id,
+            r.group_code,
+            r.guest_index,
+            r.group_size,
+            r.order_code,
+            r.pass_code,
+            r.guest_name,
+            r.guest_contact,
+            r.guests_count,
+            r.rsvp_status,
+            r.wish_text,
+            r.table_number,
+            r.seat_number,
+            r.payment_status,
+            r.receipt_url,
+            r.locked_until,
+            r.pass_status,
+            r.checked_in_at,
+            createdAt,
+          ]
+        );
+        insertedPasses.push(mapPgBooking(res.rows[0]));
+      }
+
+      await client.query("commit");
+      const updatedEvent = (await getEventBySlug(input.event_slug)) || event;
+      return {
+        booking: insertedPasses[0],
+        passes: insertedPasses,
+        group_code: groupCode,
+        event: updatedEvent,
+        total_amount_amd: totalAmountAmd,
+      };
+    } catch (err) {
+      await client.query("rollback").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
     }
-    const updatedEvent = (await getEventBySlug(input.event_slug)) || event;
-    return {
-      booking: insertedPasses[0],
-      passes: insertedPasses,
-      group_code: groupCode,
-      event: updatedEvent,
-      total_amount_amd: totalAmountAmd,
-    };
   }
 
   if (isSupabaseConfigured()) {
@@ -782,10 +834,22 @@ export async function uploadReceiptFile(
 ): Promise<string> {
   const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
 
+  // 1. Cloudinary ամպային պահոց (եթե կարգավորված է .env-ում)
+  const cloudinaryUrl = await uploadReceiptToCloudinary(
+    uniqueName,
+    buffer,
+    contentType
+  );
+  if (cloudinaryUrl) {
+    return cloudinaryUrl;
+  }
+
+  // 2. Cloud PostgreSQL (Neon / Netlify DB) receipt_files պահոց (serverless-անվտանգ)
   if (isPostgresConfigured()) {
     return savePostgresReceiptFile(uniqueName, buffer, contentType);
   }
 
+  // 3. Supabase Storage
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
     const { error } = await sb.storage
@@ -835,6 +899,12 @@ export async function markBookingPaymentSubmitted(
     );
     if (evRes.rows.length === 0) return null;
     const event = mapPgEvent(evRes.rows[0]);
+
+    if (event.price_amd > 0 && !receiptUrl && !existing.receipt_url) {
+      throw new Error(
+        "Վճարովի միջոցառման համար պարտադիր է կցել վճարման անդորրագիրը (JPG, PNG կամ PDF՝ մինչև 5 ՄԲ)։"
+      );
+    }
 
     const groupCode = existing.group_code || existing.order_code;
     const sibRes = await pool.query(
@@ -918,6 +988,12 @@ export async function markBookingPaymentSubmitted(
 
     if (!event) return null;
 
+    if (event.price_amd > 0 && !receiptUrl && !existing.receipt_url) {
+      throw new Error(
+        "Վճարովի միջոցառման համար պարտադիր է կցել վճարման անդորրագիրը (JPG, PNG կամ PDF՝ մինչև 5 ՄԲ)։"
+      );
+    }
+
     const groupCode = existing.group_code || existing.order_code;
     const { data: siblings } = await sb
       .from("bookings_passes")
@@ -989,6 +1065,12 @@ export async function markBookingPaymentSubmitted(
 
   const event = store.events.find((e) => e.id === existing.event_id);
   if (!event) return null;
+
+  if (event.price_amd > 0 && !receiptUrl && !existing.receipt_url) {
+    throw new Error(
+      "Վճարովի միջոցառման համար պարտադիր է կցել վճարման անդորրագիրը (JPG, PNG կամ PDF՝ մինչև 5 ՄԲ)։"
+    );
+  }
 
   const groupCode = existing.group_code || existing.order_code;
   const siblingIndices = store.bookings_passes
@@ -1085,11 +1167,12 @@ export async function deleteBooking(bookingId: string): Promise<boolean> {
 
 function mapBookingToPublicPassItem(
   booking: BookingPass,
-  slotLabel: string | null
+  slotLabel: string | null,
+  includeSeating = false
 ): PublicPassItem {
-  // ԿԱՐԵՎՈՐ — guest_contact, table_number և seat_number դաշտերը դիտավորյալ բացակայում են,
-  // որպեսզի հյուրի հեռախոսահամարը մնա փակ, իսկ կազմակերպիչը կարողանա ցանկացած պահի փոխել նստեցման պլանը։
-  return {
+  // ԿԱՐԵՎՈՐ — guest_contact դաշտը ԵՐԲԵՔ չի ուղարկվում հանրային անցագրում։
+  // Սեղանի և աթոռի տվյալները ուղարկվում են ՄԻԱՅՆ վերադարձող հյուրի հրավիրատոմսի դիտման համար։
+  const item: PublicPassItem = {
     id: booking.id,
     group_code: booking.group_code || booking.order_code,
     guest_index: booking.guest_index || 1,
@@ -1106,11 +1189,18 @@ function mapBookingToPublicPassItem(
     checked_in_at: booking.checked_in_at,
     slot_label: slotLabel,
   };
+  if (includeSeating) {
+    item.table_number = booking.table_number ?? null;
+    item.seat_number = booking.seat_number ?? null;
+  }
+  return item;
 }
 
 export async function getPublicPassByCode(
-  passCode: string
+  passCode: string,
+  options?: { includeSeating?: boolean }
 ): Promise<PublicPassView | null> {
+  const includeSeating = Boolean(options?.includeSeating);
   const normalized = passCode.trim().toUpperCase();
 
   if (isPostgresConfigured()) {
@@ -1146,9 +1236,13 @@ export async function getPublicPassByCode(
     const siblingList =
       sibRes.rows.length > 0 ? sibRes.rows.map(mapPgBooking) : [booking];
 
-    const primaryItem = mapBookingToPublicPassItem(booking, slotLabel);
+    const primaryItem = mapBookingToPublicPassItem(
+      booking,
+      slotLabel,
+      includeSeating
+    );
     const siblingItems = siblingList.map((b) =>
-      mapBookingToPublicPassItem(b, slotLabel)
+      mapBookingToPublicPassItem(b, slotLabel, includeSeating)
     );
 
     return {
@@ -1202,10 +1296,11 @@ export async function getPublicPassByCode(
 
     const primaryItem = mapBookingToPublicPassItem(
       booking as BookingPass,
-      slotLabel
+      slotLabel,
+      includeSeating
     );
     const siblingItems = siblingList.map((b) =>
-      mapBookingToPublicPassItem(b, slotLabel)
+      mapBookingToPublicPassItem(b, slotLabel, includeSeating)
     );
 
     return {
@@ -1249,9 +1344,13 @@ export async function getPublicPassByCode(
     )
     .sort((a, b) => (a.guest_index || 1) - (b.guest_index || 1));
 
-  const primaryItem = mapBookingToPublicPassItem(booking, slotLabel);
+  const primaryItem = mapBookingToPublicPassItem(
+    booking,
+    slotLabel,
+    includeSeating
+  );
   const siblingItems = (siblingList.length > 0 ? siblingList : [booking]).map(
-    (b) => mapBookingToPublicPassItem(b, slotLabel)
+    (b) => mapBookingToPublicPassItem(b, slotLabel, includeSeating)
   );
 
   return {
@@ -1489,77 +1588,103 @@ export async function updateBookingDecisionOrTable(
 
   if (isPostgresConfigured()) {
     const pool = await ensurePostgresReady();
-    const existRes = await pool.query(
-      "select * from public.bookings_passes where id = $1 limit 1",
-      [bookingId]
-    );
-    if (existRes.rows.length === 0) return null;
-    const existingBooking = mapPgBooking(existRes.rows[0]);
-
-    const effectiveTable =
-      seatUpdate.table_number !== undefined
-        ? seatUpdate.table_number
-        : existingBooking.table_number;
-    const effectiveSeat =
-      seatUpdate.seat_number !== undefined
-        ? seatUpdate.seat_number
-        : effectiveTable
-        ? existingBooking.seat_number || null
-        : null;
-
-    if (seatUpdate.table_number !== undefined && !effectiveTable) {
-      seatUpdate.seat_number = null;
-    }
-
-    if (effectiveTable && effectiveSeat) {
-      const conflictRes = await pool.query(
-        `select * from public.bookings_passes
-         where event_id = $1 and table_number = $2 and seat_number = $3 and id <> $4`,
-        [existingBooking.event_id, effectiveTable, effectiveSeat, bookingId]
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      const existRes = await client.query(
+        "select * from public.bookings_passes where id = $1 limit 1 for update",
+        [bookingId]
       );
-      const conflict = conflictRes.rows
-        .map(mapPgBooking)
-        .find((row) => isBookingSeatActive(row));
-      if (conflict) {
+      if (existRes.rows.length === 0) {
+        await client.query("rollback");
+        return null;
+      }
+      const existingBooking = mapPgBooking(existRes.rows[0]);
+
+      // Տրանզակցիոն կողպեք միջոցառման տողի վրա՝ միաժամանակյա նստեցման race condition-ը բացառելու համար
+      await client.query(
+        "select id from public.events where id = $1 for update",
+        [existingBooking.event_id]
+      );
+
+      const effectiveTable =
+        seatUpdate.table_number !== undefined
+          ? seatUpdate.table_number
+          : existingBooking.table_number;
+      const effectiveSeat =
+        seatUpdate.seat_number !== undefined
+          ? seatUpdate.seat_number
+          : effectiveTable
+          ? existingBooking.seat_number || null
+          : null;
+
+      if (seatUpdate.table_number !== undefined && !effectiveTable) {
+        seatUpdate.seat_number = null;
+      }
+
+      if (effectiveTable && effectiveSeat) {
+        const conflictRes = await client.query(
+          `select * from public.bookings_passes
+           where event_id = $1 and table_number = $2 and seat_number = $3 and id <> $4`,
+          [existingBooking.event_id, effectiveTable, effectiveSeat, bookingId]
+        );
+        const conflict = conflictRes.rows
+          .map(mapPgBooking)
+          .find((row) => isBookingSeatActive(row));
+        if (conflict) {
+          throw new SeatConflictError(
+            "Այս տեղը հենց նոր զբաղեցվեց, ընտրեք այլ տեղ"
+          );
+        }
+      }
+
+      if (Object.keys(paymentUpdate).length > 0) {
+        const groupCode = existingBooking.group_code || existingBooking.order_code;
+        if (payload.action === "approve") {
+          await client.query(
+            `update public.bookings_passes
+             set payment_status = 'paid', pass_status = 'active'
+             where event_id = $1 and group_code = $2`,
+            [existingBooking.event_id, groupCode]
+          );
+        } else if (payload.action === "reject") {
+          await client.query(
+            `update public.bookings_passes
+             set payment_status = 'rejected', pass_status = 'pending', locked_until = null
+             where event_id = $1 and group_code = $2`,
+            [existingBooking.event_id, groupCode]
+          );
+        }
+      }
+
+      if (Object.keys(seatUpdate).length > 0) {
+        await client.query(
+          `update public.bookings_passes
+           set table_number = $1, seat_number = $2
+           where id = $3`,
+          [effectiveTable ?? null, effectiveSeat ?? null, bookingId]
+        );
+      }
+
+      const freshRes = await client.query(
+        "select * from public.bookings_passes where id = $1 limit 1",
+        [bookingId]
+      );
+      await client.query("commit");
+      return freshRes.rows[0] ? mapPgBooking(freshRes.rows[0]) : null;
+    } catch (err) {
+      await client.query("rollback").catch(() => {});
+      if (err instanceof SeatConflictError) throw err;
+      const pgErr = err as { code?: string };
+      if (pgErr?.code === "23505") {
         throw new SeatConflictError(
-          `«${effectiveTable}, Աթոռ № ${effectiveSeat}» տեղն արդեն զբաղված է (${conflict.guest_name})։ Խնդրում ենք ընտրել այլ աթոռ։`
+          "Այս տեղը հենց նոր զբաղեցվեց, ընտրեք այլ տեղ"
         );
       }
+      throw err;
+    } finally {
+      client.release();
     }
-
-    if (Object.keys(paymentUpdate).length > 0) {
-      const groupCode = existingBooking.group_code || existingBooking.order_code;
-      if (payload.action === "approve") {
-        await pool.query(
-          `update public.bookings_passes
-           set payment_status = 'paid', pass_status = 'active'
-           where event_id = $1 and group_code = $2`,
-          [existingBooking.event_id, groupCode]
-        );
-      } else if (payload.action === "reject") {
-        await pool.query(
-          `update public.bookings_passes
-           set payment_status = 'rejected', pass_status = 'pending', locked_until = null
-           where event_id = $1 and group_code = $2`,
-          [existingBooking.event_id, groupCode]
-        );
-      }
-    }
-
-    if (Object.keys(seatUpdate).length > 0) {
-      await pool.query(
-        `update public.bookings_passes
-         set table_number = $1, seat_number = $2
-         where id = $3`,
-        [effectiveTable ?? null, effectiveSeat ?? null, bookingId]
-      );
-    }
-
-    const freshRes = await pool.query(
-      "select * from public.bookings_passes where id = $1 limit 1",
-      [bookingId]
-    );
-    return freshRes.rows[0] ? mapPgBooking(freshRes.rows[0]) : null;
   }
 
   if (isSupabaseConfigured()) {
@@ -1603,7 +1728,7 @@ export async function updateBookingDecisionOrTable(
       );
       if (conflict) {
         throw new SeatConflictError(
-          `«${effectiveTable}, Աթոռ № ${effectiveSeat}» տեղն արդեն զբաղված է (${conflict.guest_name})։ Խնդրում ենք ընտրել այլ աթոռ։`
+          "Այս տեղը հենց նոր զբաղեցվեց, ընտրեք այլ տեղ"
         );
       }
     }
@@ -1619,10 +1744,15 @@ export async function updateBookingDecisionOrTable(
     }
 
     if (Object.keys(seatUpdate).length > 0) {
-      await sb
+      const { error: seatErr } = await sb
         .from("bookings_passes")
         .update(seatUpdate)
         .eq("id", bookingId);
+      if (seatErr?.code === "23505") {
+        throw new SeatConflictError(
+          "Այս տեղը հենց նոր զբաղեցվեց, ընտրեք այլ տեղ"
+        );
+      }
     }
 
     const { data: fresh } = await sb
@@ -1667,7 +1797,7 @@ export async function updateBookingDecisionOrTable(
     );
     if (conflict) {
       throw new SeatConflictError(
-        `«${effectiveTable}, Աթոռ № ${effectiveSeat}» տեղն արդեն զբաղված է (${conflict.guest_name})։ Խնդրում ենք ընտրել այլ աթոռ։`
+        "Այս տեղը հենց նոր զբաղեցվեց, ընտրեք այլ տեղ"
       );
     }
   }
@@ -2613,4 +2743,102 @@ export async function getBookingEventId(
 
   const store = readLocalStore();
   return store.bookings_passes.find((b) => b.id === bookingId)?.event_id || null;
+}
+
+export async function updateGuestPassDetails(
+  passCode: string,
+  input: {
+    guest_name?: string;
+    guest_contact?: string;
+    wish_text?: string;
+  }
+): Promise<PublicPassView | null> {
+  const normalized = passCode.trim().toUpperCase();
+  if (!normalized) return null;
+
+  const nextName =
+    input.guest_name !== undefined ? input.guest_name.trim() : undefined;
+  if (nextName !== undefined && nextName.length < 2) {
+    throw new Error("Խնդրում ենք մուտքագրել առնվազն 2 նիշից բաղկացած անուն։");
+  }
+
+  let nextContact: string | undefined = undefined;
+  if (input.guest_contact !== undefined) {
+    const trimmed = input.guest_contact.trim();
+    if (trimmed) {
+      const check = validateGuestContact(trimmed, { required: false });
+      if (!check.valid) {
+        throw new Error(
+          check.error || "Խնդրում ենք նշել ճիշտ հեռախոսահամար կամ կապի տվյալ։"
+        );
+      }
+      nextContact = check.formatted;
+    } else {
+      nextContact = "";
+    }
+  }
+
+  const nextWish =
+    input.wish_text !== undefined ? input.wish_text.trim().slice(0, 600) : undefined;
+
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const existRes = await pool.query(
+      "select * from public.bookings_passes where upper(pass_code) = $1 limit 1",
+      [normalized]
+    );
+    if (existRes.rows.length === 0) return null;
+    const existing = mapPgBooking(existRes.rows[0]);
+
+    const finalName = nextName ?? existing.guest_name;
+    const finalContact =
+      nextContact !== undefined ? nextContact : existing.guest_contact;
+    const finalWish = nextWish !== undefined ? nextWish : existing.wish_text;
+
+    await pool.query(
+      `update public.bookings_passes
+       set guest_name = $1, guest_contact = $2, wish_text = $3
+       where id = $4`,
+      [finalName, finalContact, finalWish, existing.id]
+    );
+
+    return getPublicPassByCode(normalized, { includeSeating: true });
+  }
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseServerClient()!;
+    const { data: existing } = await sb
+      .from("bookings_passes")
+      .select("*")
+      .eq("pass_code", normalized)
+      .maybeSingle();
+    if (!existing) return null;
+
+    const updates: Partial<BookingPass> = {};
+    if (nextName !== undefined) updates.guest_name = nextName;
+    if (nextContact !== undefined) updates.guest_contact = nextContact;
+    if (nextWish !== undefined) updates.wish_text = nextWish;
+
+    if (Object.keys(updates).length > 0) {
+      await sb.from("bookings_passes").update(updates).eq("id", existing.id);
+    }
+
+    return getPublicPassByCode(normalized, { includeSeating: true });
+  }
+
+  const store = readLocalStore();
+  const idx = store.bookings_passes.findIndex(
+    (b) => b.pass_code.toUpperCase() === normalized
+  );
+  if (idx === -1) return null;
+
+  store.bookings_passes[idx] = {
+    ...store.bookings_passes[idx],
+    ...(nextName !== undefined ? { guest_name: nextName } : {}),
+    ...(nextContact !== undefined ? { guest_contact: nextContact } : {}),
+    ...(nextWish !== undefined ? { wish_text: nextWish } : {}),
+  };
+  writeLocalStore(store);
+
+  return getPublicPassByCode(normalized, { includeSeating: true });
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Camera,
   CameraOff,
   CheckCircle2,
@@ -267,60 +268,60 @@ export function QrScannerPanel({
 
         return (
           <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#08090D]/95 p-4 sm:p-6 backdrop-blur-xl animate-fade-up">
-            {/* Նուրբ շրջապատող լուսավորում ըստ կարգավիճակի */}
+            {/* Նուրբ շրջապատող լուսավորում ըստ Anti-Fraud 3 վիճակների (Կանաչ / Դեղին-Կարմիր / Կարմիր) */}
             <div
               aria-hidden="true"
               className="pointer-events-none fixed inset-0 -z-10"
               style={{
                 background: isValid
-                  ? "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(219, 163, 84, 0.16) 0%, rgba(16, 185, 129, 0.08) 45%, transparent 80%)"
-                  : isPending
-                  ? "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(245, 158, 11, 0.16) 0%, transparent 75%)"
-                  : "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(239, 68, 68, 0.2) 0%, transparent 75%)",
+                  ? "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(16, 185, 129, 0.22) 0%, rgba(219, 163, 84, 0.1) 50%, transparent 80%)"
+                  : isAlreadyUsed
+                  ? "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(245, 158, 11, 0.22) 0%, rgba(239, 68, 68, 0.14) 55%, transparent 80%)"
+                  : "radial-gradient(ellipse 65% 50% at 50% 30%, rgba(239, 68, 68, 0.24) 0%, transparent 75%)",
               }}
             />
 
             <div
               className={`relative w-full max-w-lg overflow-hidden rounded-[30px] p-6 sm:p-8 text-center shadow-[0_32px_90px_-20px_rgba(0,0,0,0.9)] ${
                 isValid
-                  ? "obsidian-glass border-[#E8BA6B]/50"
-                  : isPending
-                  ? "border-2 border-[#F59E0B]/55 bg-gradient-to-b from-[#1B160D] to-[#110E08]"
-                  : "border-2 border-[#EF4444]/60 bg-gradient-to-b from-[#1C0F13] to-[#11090C]"
+                  ? "obsidian-glass border-2 border-[#10B981]/75"
+                  : isAlreadyUsed
+                  ? "border-2 border-[#F59E0B]/75 bg-gradient-to-b from-[#21160D] via-[#1B100E] to-[#12090B]"
+                  : "border-2 border-[#EF4444]/75 bg-gradient-to-b from-[#1F0E12] to-[#12080B]"
               }`}
             >
               <div
                 aria-hidden="true"
                 className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${
                   isValid
-                    ? "from-transparent via-[#F0C87C] to-transparent"
-                    : isPending
-                    ? "from-transparent via-[#F59E0B] to-transparent"
+                    ? "from-transparent via-[#10B981] to-transparent"
+                    : isAlreadyUsed
+                    ? "from-transparent via-[#F59E0B] to-[#EF4444]"
                     : "from-transparent via-[#EF4444] to-transparent"
                 }`}
               />
 
-              {/* Կարգավիճակի պիտակ */}
+              {/* Կարգավիճակի պիտակ (Կանաչ / Դեղին-Կարմիր / Կարմիր) */}
               <div className="flex justify-center">
                 {isValid ? (
-                  <span className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/45 bg-[#10B981]/15 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#6EE7B7]">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/55 bg-[#10B981]/18 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#6EE7B7]">
                     <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
-                    <span>Մուտքը հաստատված է</span>
+                    <span>Վավեր է • Առաջին մուտք</span>
                   </span>
                 ) : isAlreadyUsed ? (
-                  <span className="inline-flex items-center gap-2 rounded-full border border-[#EF4444]/50 bg-[#EF4444]/18 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCA5A5]">
-                    <XCircle className="h-4.5 w-4.5 text-[#F87171]" />
-                    <span>Կրկնակի սկան • Արդեն մուտք է գործել</span>
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#F59E0B]/60 bg-gradient-to-r from-[#F59E0B]/20 to-[#EF4444]/20 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCD34D]">
+                    <AlertTriangle className="h-4.5 w-4.5 text-[#FBBF24]" />
+                    <span>Արդեն օգտագործված է</span>
                   </span>
                 ) : isPending ? (
-                  <span className="inline-flex items-center gap-2 rounded-full border border-[#F59E0B]/50 bg-[#F59E0B]/18 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCD34D]">
-                    <Clock className="h-4.5 w-4.5 text-[#FBBF24]" />
-                    <span>Սպասում է հաստատման</span>
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#EF4444]/60 bg-[#EF4444]/20 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCA5A5]">
+                    <Clock className="h-4.5 w-4.5 text-[#F87171]" />
+                    <span>Անվավեր • Վճարումը հաստատված չէ</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-2 rounded-full border border-[#EF4444]/50 bg-[#EF4444]/18 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCA5A5]">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#EF4444]/60 bg-[#EF4444]/20 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCA5A5]">
                     <XCircle className="h-4.5 w-4.5 text-[#F87171]" />
-                    <span>Մուտքը մերժված է</span>
+                    <span>Անվավեր կամ չգտնված QR</span>
                   </span>
                 )}
               </div>
@@ -362,6 +363,15 @@ export function QrScannerPanel({
                     </div>
                   )}
 
+                  {result.checked_in_at && (
+                    <div className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/35 bg-[#10B981]/12 px-4 py-1.5 text-[15px] font-bold text-[#6EE7B7]">
+                      <Clock className="h-4 w-4 text-[#34D399]" />
+                      <span>
+                        Մուտքի ժամը՝ {formatArmenianTime(result.checked_in_at)}
+                      </span>
+                    </div>
+                  )}
+
                   {result.event_title && (
                     <p className="text-[15.5px] font-medium text-[#98A0B3]">
                       {result.event_title}
@@ -372,19 +382,23 @@ export function QrScannerPanel({
               ) : isAlreadyUsed ? (
                 <div className="mt-6 space-y-4">
                   <h2 className="font-serif-armenian text-[28px] font-bold leading-snug text-[#FAF6EE] sm:text-[32px]">
-                    Այս անցագիրն արդեն օգտագործված է
+                    Կրկնակի մուտքի փորձ
                   </h2>
 
-                  <div className="rounded-2xl border border-[#EF4444]/40 bg-[#0B0D14]/85 p-5 space-y-2.5">
+                  <div className="rounded-2xl border border-[#F59E0B]/45 bg-[#0B0D14]/85 p-5 space-y-2.5">
                     {result.guest_name && (
                       <p className="text-[24px] font-extrabold text-[#FAF6EE]">
                         {result.guest_name}
                       </p>
                     )}
-                    {result.checked_in_at && (
-                      <p className="text-[18px] font-bold text-[#FCA5A5]">
+                    {result.checked_in_at ? (
+                      <p className="text-[18px] font-bold text-[#FCD34D]">
                         Արդեն մուտք է գործել{" "}
                         {formatArmenianTime(result.checked_in_at)}-ին
+                      </p>
+                    ) : (
+                      <p className="text-[17px] font-bold text-[#FCA5A5]">
+                        Այս QR անցագիրն արդեն սկանավորվել է
                       </p>
                     )}
                     {(result.table_number || result.seat_number) && (
@@ -409,8 +423,13 @@ export function QrScannerPanel({
                   <h2 className="font-serif-armenian text-[28px] font-bold leading-snug text-[#FAF6EE] sm:text-[32px]">
                     {result.message}
                   </h2>
+                  <p className="text-[16px] font-semibold text-[#FCA5A5]">
+                    {isPending
+                      ? "Կազմակերպիչը դեռ չի հաստատել վճարումը • Մուտքն արգելված է"
+                      : "Մուտքն արգելված է • Ստուգեք QR կոդը"}
+                  </p>
                   {result.guest_name && (
-                    <div className="rounded-2xl border border-white/12 bg-[#0B0D14]/80 p-4 space-y-1">
+                    <div className="rounded-2xl border border-[#EF4444]/35 bg-[#0B0D14]/80 p-4 space-y-1">
                       <p className="text-[22px] font-bold text-[#FAF6EE]">
                         {result.guest_name}
                       </p>

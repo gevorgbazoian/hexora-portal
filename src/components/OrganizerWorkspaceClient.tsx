@@ -63,6 +63,16 @@ import {
 
 type WorkspaceTab = "guests" | "tables" | "scanner" | "events";
 
+const SAVED_MANAGE_LINKS_KEY = "hexora_saved_manage_links";
+
+interface SavedManageLinkItem {
+  id: string;
+  title: string;
+  slug: string;
+  manage_token: string;
+  manage_pin?: string;
+}
+
 interface SlotDraft {
   slot_label: string;
   capacity: number;
@@ -192,6 +202,60 @@ export function OrganizerWorkspaceClient({
   const [slotDrafts, setSlotDrafts] = useState<SlotDraft[]>([]);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [newlyCreatedEvent, setNewlyCreatedEvent] =
+    useState<SavedManageLinkItem | null>(null);
+  const [savedManageLinks, setSavedManageLinks] = useState<
+    SavedManageLinkItem[]
+  >([]);
+
+  function persistSavedManageLink(item: SavedManageLinkItem) {
+    if (typeof window === "undefined" || !item.manage_token) return;
+    try {
+      const raw = window.localStorage.getItem(SAVED_MANAGE_LINKS_KEY);
+      const existing: SavedManageLinkItem[] = raw ? JSON.parse(raw) : [];
+      const deduped = [
+        item,
+        ...existing.filter((x) => x.manage_token !== item.manage_token),
+      ].slice(0, 12);
+      window.localStorage.setItem(
+        SAVED_MANAGE_LINKS_KEY,
+        JSON.stringify(deduped)
+      );
+      setSavedManageLinks(deduped);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(SAVED_MANAGE_LINKS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setSavedManageLinks(parsed);
+        }
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }, []);
+
+  // Եթե բացվել է /manage/<token> հղումով, ավտոմատ պահպանում ենք localStorage-ում
+  useEffect(() => {
+    if (workspaceMode === "manage_token" && initialEvents[0]?.manage_token) {
+      const ev = initialEvents[0];
+      persistSavedManageLink({
+        id: ev.id,
+        title: ev.title,
+        slug: ev.slug,
+        manage_token: ev.manage_token,
+        manage_pin: ev.manage_pin,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceMode, initialEvents[0]?.id]);
 
   // Ակտիվ միջոցառման և կազմակերպչի լրացուցիչ գործիքներ (առաջին էկրանը չծանրաբեռնելու համար ծալված է լռելյայն)
   const [showMoreTools, setShowMoreTools] = useState(
@@ -675,8 +739,20 @@ export function OrganizerWorkspaceClient({
       setShowCreateForm(false);
       await refreshWorkspace();
       if (data.event?.id) {
+        const createdMeta: SavedManageLinkItem = {
+          id: data.event.id,
+          title: data.event.title,
+          slug: data.event.slug,
+          manage_token: data.event.manage_token,
+          manage_pin: data.event.manage_pin,
+        };
+        setNewlyCreatedEvent(createdMeta);
+        persistSavedManageLink(createdMeta);
         setActiveEventId(data.event.id);
         setActiveTab("guests");
+        if (typeof window !== "undefined") {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
       }
     } catch {
       setCreateError("Կապի խնդիր։ Փորձեք կրկին։");
@@ -1076,6 +1152,53 @@ export function OrganizerWorkspaceClient({
             </Link>
           </div>
         </div>
+
+        {/* Պահպանված Magic Link-եր՝ առանց մուտքի անմիջապես կաբինետ վերադառնալու համար */}
+        {savedManageLinks.length > 0 && (
+          <div className="obsidian-glass relative overflow-hidden mt-5 w-full max-w-xl rounded-[26px] border-[#DBA354]/35 p-5 sm:p-6 space-y-3.5 animate-fade-up">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Link2 className="h-5 w-5 text-[#E8BA6B]" />
+                <h2 className="text-[17px] font-bold text-[#FAF6EE]">
+                  Իմ պահպանված կառավարման հղումները
+                </h2>
+              </div>
+              <span className="rounded-full border border-[#DBA354]/35 bg-[#DBA354]/12 px-2.5 py-0.5 text-[12px] font-bold text-[#F3D192]">
+                Առանց մուտքի
+              </span>
+            </div>
+            <p className="text-[14px] text-[#B8BECB]">
+              Կարող եք անմիջապես բացել այս սարքից նախկինում ստեղծված կամ բացված
+              միջոցառման կառավարման էջը։
+            </p>
+            <div className="space-y-2.5">
+              {savedManageLinks.map((item) => (
+                <div
+                  key={item.manage_token}
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[15.5px] font-bold text-[#FAF6EE]">
+                      {item.title}
+                    </p>
+                    {item.manage_pin && (
+                      <p className="text-[13px] font-semibold text-[#ECC074]">
+                        PIN կոդ՝ {item.manage_pin}
+                      </p>
+                    )}
+                  </div>
+                  <Link
+                    href={`/manage/${item.manage_token}`}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#DBA354]/50 bg-[#DBA354]/15 px-3.5 text-[14.5px] font-bold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/25"
+                  >
+                    <span>Բացել կաբինետը</span>
+                    <ExternalLink className="h-4 w-4" />
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -1105,12 +1228,31 @@ export function OrganizerWorkspaceClient({
                 <X className="h-6 w-6" />
               </button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={receiptModalUrl}
-              alt="Վճարման կտրոն"
-              className="max-h-[70vh] w-full rounded-2xl object-contain bg-black/40"
-            />
+            {receiptModalUrl.toLowerCase().includes(".pdf") ? (
+              <div className="space-y-3">
+                <iframe
+                  src={receiptModalUrl}
+                  title="Վճարման PDF անդորրագիր"
+                  className="h-[65vh] w-full rounded-2xl border border-white/10 bg-white"
+                />
+                <a
+                  href={receiptModalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-brand flex w-full items-center justify-center gap-2 text-[16px]"
+                >
+                  <ExternalLink className="h-5 w-5" />
+                  <span>Բացել PDF անդորրագիրը նոր պատուհանում</span>
+                </a>
+              </div>
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={receiptModalUrl}
+                alt="Վճարման կտրոն"
+                className="max-h-[70vh] w-full rounded-2xl object-contain bg-black/40"
+              />
+            )}
           </div>
         </div>
       )}
@@ -1162,6 +1304,105 @@ export function OrganizerWorkspaceClient({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8 space-y-6">
+        {/* Նոր ստեղծված միջոցառման Magic Link + PIN քարտ (անմիջապես ստեղծելուց հետո) */}
+        {newlyCreatedEvent && (
+          <section className="obsidian-glass relative overflow-hidden rounded-[26px] border-2 border-[#E8BA6B]/60 p-5 sm:p-6 space-y-4 animate-fade-up">
+            <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-transparent via-[#F0C87C] to-transparent" />
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/45 bg-[#10B981]/15 px-3.5 py-1 text-[13.5px] font-bold text-[#6EE7B7]">
+                  <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
+                  <span>Միջոցառումը ստեղծված է</span>
+                </span>
+                <h2 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE] sm:text-[26px]">
+                  Պահպանեք Ձեր գաղտնի կառավարման հղումը և PIN կոդը
+                </h2>
+                <p className="text-[15px] text-[#C5CBD8]">
+                  Այս հղումով կարող եք ցանկացած պահի մուտք գործել «
+                  {newlyCreatedEvent.title}»-ի կառավարման էջ՝ նույնիսկ առանց
+                  մուտքանուն/գաղտնաբառի։
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewlyCreatedEvent(null)}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/12 bg-white/[0.04] text-[#B8BECB] hover:text-white cursor-pointer"
+                aria-label="Փակել"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+              <div className="md:col-span-2 rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 space-y-2.5">
+                <p className="text-[13.5px] font-semibold text-[#C8B898]">
+                  Գաղտնի կառավարման հղում (Magic Link)
+                </p>
+                <p className="break-all rounded-xl border border-white/10 bg-[#111522] px-3.5 py-2.5 font-mono text-[14px] text-[#F3D192]">
+                  {`${getOrigin()}/manage/${newlyCreatedEvent.manage_token}`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy(
+                      `${getOrigin()}/manage/${newlyCreatedEvent.manage_token}`,
+                      "new-magic-link"
+                    )
+                  }
+                  className="btn-brand inline-flex min-h-[48px] items-center justify-center gap-2 px-5 text-[16px] cursor-pointer"
+                >
+                  {copiedKey === "new-magic-link" ? (
+                    <>
+                      <Check className="h-5 w-5" />
+                      <span>Հղումը պատճենված է</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-5 w-5" />
+                      <span>Պատճենել հղումը</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-2.5">
+                <div>
+                  <p className="text-[13.5px] font-semibold text-[#C8B898]">
+                    Անհատական PIN կոդ
+                  </p>
+                  <p className="mt-2 text-[34px] font-extrabold tracking-[0.22em] text-[#ECC074]">
+                    {newlyCreatedEvent.manage_pin || "••••"}
+                  </p>
+                </div>
+                {newlyCreatedEvent.manage_pin && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(
+                        newlyCreatedEvent.manage_pin || "",
+                        "new-magic-pin"
+                      )
+                    }
+                    className="btn-secondary-dark inline-flex min-h-[44px] items-center justify-center gap-2 px-4 text-[14.5px] cursor-pointer"
+                  >
+                    {copiedKey === "new-magic-pin" ? (
+                      <>
+                        <Check className="h-4 w-4 text-[#34D399]" />
+                        <span>PIN-ը պատճենված է</span>
+                      </>
+                    ) : (
+                      <>
+                        <KeyRound className="h-4 w-4 text-[#E8BA6B]" />
+                        <span>Պատճենել PIN-ը</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Վերնագիր և ակտիվ իրադարձության ընտրիչ */}
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
@@ -1357,23 +1598,42 @@ export function OrganizerWorkspaceClient({
                       <span>Ուղարկել Telegram-ով</span>
                     </a>
 
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(buildManageUrl(), "manage")}
-                      className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-[#DBA354]/40 bg-[#DBA354]/10 px-4 text-[15.5px] font-semibold text-[#F3D192] transition hover:bg-[#DBA354]/18 cursor-pointer"
-                    >
-                      {copiedKey === "manage" ? (
-                        <>
-                          <Check className="h-4.5 w-4.5 text-[#34D399]" />
-                          <span>Կառավարման հղումը պատճենված է</span>
-                        </>
-                      ) : (
-                        <>
-                          <Link2 className="h-4.5 w-4.5" />
-                          <span>Պատճենել գաղտնի կառավարման հղումը</span>
-                        </>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(buildManageUrl(), "manage")}
+                        className="flex-1 inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-[#DBA354]/40 bg-[#DBA354]/10 px-4 text-[15.5px] font-semibold text-[#F3D192] transition hover:bg-[#DBA354]/18 cursor-pointer"
+                      >
+                        {copiedKey === "manage" ? (
+                          <>
+                            <Check className="h-4.5 w-4.5 text-[#34D399]" />
+                            <span>Հղումը պատճենված է</span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="h-4.5 w-4.5" />
+                            <span>Պատճենել հղումը (Magic Link)</span>
+                          </>
+                        )}
+                      </button>
+                      {activeEvent.manage_pin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(activeEvent.manage_pin || "", "manage-pin")
+                          }
+                          className="inline-flex min-h-[50px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D14]/90 px-4 text-[15px] font-bold text-[#ECC074] hover:border-[#E8BA6B] cursor-pointer"
+                          title="Պատճենել PIN կոդը"
+                        >
+                          <KeyRound className="h-4 w-4" />
+                          <span>
+                            {copiedKey === "manage-pin"
+                              ? "Պատճենված է"
+                              : `PIN՝ ${activeEvent.manage_pin}`}
+                          </span>
+                        </button>
                       )}
-                    </button>
+                    </div>
                   </div>
 
                   {/* Անվանական հրավեր-հղման ստեղծում */}
@@ -1788,7 +2048,7 @@ export function OrganizerWorkspaceClient({
                             </span>
                           ) : booking.payment_status === "rejected" ? (
                             <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1 text-[14px] font-bold text-[#FCA5A5]">
-                              Վճարումը մերժված է
+                              Մերժված է
                             </span>
                           ) : isLockExpired ? (
                             <span className="rounded-full bg-white/10 px-3.5 py-1 text-[14px] font-bold text-slate-300">
@@ -1801,7 +2061,7 @@ export function OrganizerWorkspaceClient({
                             </span>
                           ) : (
                             <span className="rounded-full bg-[#10B981]/15 px-3.5 py-1 text-[14px] font-bold text-[#34D399]">
-                              Հաստատված անցագիր
+                              Հաստատված է
                             </span>
                           )}
                         </div>

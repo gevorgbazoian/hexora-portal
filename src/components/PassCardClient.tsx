@@ -5,6 +5,7 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import {
   AlertCircle,
+  ArrowRight,
   Calendar,
   Check,
   CheckCircle2,
@@ -15,6 +16,7 @@ import {
   Navigation,
   Share2,
   ShieldCheck,
+  Sparkles,
   Users,
   XCircle,
 } from "lucide-react";
@@ -635,6 +637,29 @@ export function PassCardClient({
             </Link>
           </div>
         )}
+
+        {/* Viral Loop — Հյուրից → Կազմակերպիչ */}
+        <section className="obsidian-glass relative overflow-hidden rounded-[26px] border-[#DBA354]/35 p-6 text-center space-y-3.5 animate-fade-up">
+          <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#E8BA6B]/80 to-transparent" />
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#DBA354]/35 bg-[#DBA354]/12 px-3.5 py-1 text-[13.5px] font-semibold text-[#F3D192]">
+            <Sparkles className="h-4 w-4 text-[#E8BA6B]" />
+            <span>HEXORA PORTAL</span>
+          </div>
+          <h2 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
+            Պլանավորո՞ւմ եք Ձեր միջոցառումը կամ տոնը
+          </h2>
+          <p className="text-[15.5px] leading-relaxed text-[#B8BECB]">
+            Ստեղծեք գեղեցիկ հրավիրատոմս կամ անվանական QR անցագրեր 2 րոպեում՝
+            առանց բարդ քայլերի։
+          </p>
+          <Link
+            href="/organizer?create=invitation"
+            className="btn-brand inline-flex min-h-[54px] w-full items-center justify-center gap-2 px-6 text-[17px]"
+          >
+            <span>Ստեղծիր քո միջոցառումը Hexora-ով</span>
+            <ArrowRight className="h-5 w-5 shrink-0" />
+          </Link>
+        </section>
 
         <HexoraSignatureBar compact />
       </div>

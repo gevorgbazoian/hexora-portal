@@ -72,6 +72,7 @@ const BOOTSTRAP_STATEMENTS: string[] = [
     owner_id text,
     organizer_id text references public.organizers(id) on delete set null,
     manage_token text not null unique,
+    manage_pin text not null default '',
     slug text not null unique,
     mode text not null check (mode in ('invitation', 'ticket_slot')),
     theme_preset text not null default 'classic_aristocratic'
@@ -126,6 +127,7 @@ const BOOTSTRAP_STATEMENTS: string[] = [
     checked_in_at timestamptz,
     created_at timestamptz not null default now()
   )`,
+  `alter table public.events add column if not exists manage_pin text not null default ''`,
   `alter table public.bookings_passes add column if not exists seat_number text`,
   `create index if not exists idx_bookings_event_id on public.bookings_passes (event_id)`,
   `create index if not exists idx_bookings_slot_id on public.bookings_passes (slot_id)`,
@@ -274,6 +276,7 @@ export function mapPgEvent(row: any): PortalEvent {
     owner_id: row.owner_id ?? null,
     organizer_id: row.organizer_id ?? null,
     manage_token: String(row.manage_token),
+    manage_pin: String(row.manage_pin || ""),
     slug: String(row.slug),
     mode: row.mode,
     theme_preset: row.theme_preset || "classic_aristocratic",

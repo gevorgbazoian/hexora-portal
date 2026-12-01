@@ -24,6 +24,7 @@ create table if not exists public.events (
   owner_id uuid references auth.users(id) on delete set null,
   organizer_id uuid references public.organizers(id) on delete set null,
   manage_token text not null unique default encode(gen_random_bytes(18), 'hex'),
+  manage_pin text not null default '',
   slug text not null unique,
   mode text not null check (mode in ('invitation', 'ticket_slot')),
   theme_preset text not null default 'classic_aristocratic'

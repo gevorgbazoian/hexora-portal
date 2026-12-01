@@ -22,6 +22,7 @@ create table if not exists public.events (
   owner_id text,
   organizer_id text references public.organizers(id) on delete set null,
   manage_token text not null unique,
+  manage_pin text not null default '',
   slug text not null unique,
   mode text not null check (mode in ('invitation', 'ticket_slot')),
   theme_preset text not null default 'classic_aristocratic'
