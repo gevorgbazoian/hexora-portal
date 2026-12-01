@@ -1750,25 +1750,57 @@ export function EventClientView({
                 </p>
               </div>
 
-              {/* Բարեմաղթանքի դաշտ (Հրավիրատոմսի ռեժիմում) */}
-              {isInvitation && (
-                <div>
-                  <label
-                    htmlFor="wish-text"
-                    className={`block text-[17px] font-bold ${theme.headingText}`}
-                  >
-                    Ջերմ բարեմաղթանք (պարտադիր չէ)
-                  </label>
-                  <textarea
+              {/* Բարեմաղթանք / նշում կազմակերպչին՝ պատրաստի տեքստերի 1-հպումով ընտրությամբ */}
+              <div className="space-y-2.5">
+                <label
+                  htmlFor="wish-text"
+                  className={`block text-[17px] font-bold ${theme.headingText}`}
+                >
+                  {isInvitation
+                    ? "Ջերմ բարեմաղթանք (պարտադիր չէ)"
+                    : "Հաղորդագրություն կազմակերպչին (պարտադիր չէ)"}
+                </label>
+
+                {categoryConfig.guestWishTemplates.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className={`text-[13.5px] font-semibold ${theme.mutedText}`}>
+                      Պատրաստի տեքստեր (սեղմեք՝ ավտոմատ տեղադրելու համար)
+                    </p>
+                    <div className="flex flex-col gap-2">
+                      {categoryConfig.guestWishTemplates.map((tpl, idx) => {
+                        const selected = wishText.trim() === tpl.trim();
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setWishText(tpl)}
+                            className={`rounded-xl border px-3.5 py-2.5 text-left text-[14.5px] leading-snug transition cursor-pointer ${
+                              selected
+                                ? "border-[#E8BA6B] bg-[#DBA354]/20 font-semibold text-[#FAF6EE]"
+                                : "border-white/12 bg-[#0B0D14]/75 text-[#C5CBD8] hover:border-[#DBA354]/55 hover:text-white"
+                            }`}
+                          >
+                            «{tpl}»
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <textarea
                   id="wish-text"
                   rows={3}
                   value={wishText}
                   onChange={(e) => setWishText(e.target.value)}
-                  placeholder="Գրեք Ձեր ջերմ մաղթանքը..."
-                  className={`mt-2 w-full rounded-2xl border-2 p-4 text-[18px] transition focus:outline-none ${theme.inputClass}`}
+                  placeholder={
+                    isInvitation
+                      ? "Ընտրեք պատրաստի տեքստ կամ գրեք Ձեր ջերմ մաղթանքը..."
+                      : "Ընտրեք պատրաստի նշում կամ գրեք Ձեր հաղորդագրությունը..."
+                  }
+                  className={`w-full rounded-2xl border-2 p-4 text-[17.5px] transition focus:outline-none ${theme.inputClass}`}
                 />
               </div>
-            )}
             </div>
 
             {/* Վճարման նախնական ամփոփում Տոմս / Սլոթ ռեժիմի համար */}

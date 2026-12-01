@@ -162,7 +162,38 @@ export function OrganizerWorkspaceClient({
     "guests"
   );
   const createFormRef = useRef<HTMLFormElement | null>(null);
+  const tablesBottomRef = useRef<HTMLDivElement | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  function scrollToPageBottom() {
+    if (typeof window === "undefined") return;
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        if (tablesBottomRef.current) {
+          tablesBottomRef.current.scrollIntoView({
+            behavior: "smooth",
+            block: "end",
+          });
+        } else {
+          window.scrollTo({
+            top: document.documentElement.scrollHeight,
+            behavior: "smooth",
+          });
+        }
+      }, 90);
+    });
+  }
+
+  function handleOpenTablesAndScrollBottom() {
+    setActiveTab("guests_tables");
+    setGuestsTablesView("tables");
+    scrollToPageBottom();
+  }
+
+  function handleAddTableAndScrollBottom() {
+    setTableCount((c) => c + 1);
+    scrollToPageBottom();
+  }
 
   // Կիսվելու և անվանական հրավեր-հղման գործիքներ
   const [namedGuestInput, setNamedGuestInput] = useState("");
@@ -1483,7 +1514,7 @@ export function OrganizerWorkspaceClient({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8 space-y-6">
-        {/* Նոր ստեղծված միջոցառման Magic Link + PIN էկրան՝ «Լավ» հաստատման կոճակով */}
+        {/* Նոր ստեղծված միջոցառման Magic Link + PIN էկրան՝ պարզ բացատրությամբ և «Անցնել միջոցառմանը» կոճակով */}
         {newlyCreatedEvent ? (
           <section className="obsidian-glass relative mx-auto max-w-2xl overflow-hidden rounded-[28px] border-2 border-[#E8BA6B]/65 p-6 sm:p-8 space-y-5 animate-fade-up">
             <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-transparent via-[#F0C87C] to-transparent" />
@@ -1493,21 +1524,31 @@ export function OrganizerWorkspaceClient({
                 <span>Միջոցառումը պատրաստ է</span>
               </span>
               <h1 className="font-serif-armenian text-[24px] font-bold text-[#FAF6EE] sm:text-[30px]">
-                Պահպանեք Ձեր գաղտնի կառավարման հղումը և PIN կոդը
+                Պահպանեք Ձեր կառավարման հղումն ու PIN կոդը
               </h1>
               <p className="text-[15.5px] leading-relaxed text-[#C5CBD8]">
                 «<strong className="text-[#FAF6EE]">{newlyCreatedEvent.title}</strong>»
-                միջոցառման կառավարման էջը միշտ հասանելի է այս հղումով՝ նույնիսկ
-                առանց մուտք գործելու։
+              </p>
+            </div>
+
+            {/* Պարզ բացատրություն՝ ինչ է այս հղումը */}
+            <div className="rounded-2xl border border-[#DBA354]/35 bg-[#DBA354]/[0.08] p-4 text-[14.5px] leading-relaxed text-[#EDE3CF]">
+              <p className="font-bold text-[#F3D192]">
+                Ի՞նչ է այս հղումը և ինչու պահպանել այն
+              </p>
+              <p className="mt-1 text-[#D8D0C0]">
+                Սա Ձեր անձնական կառավարման հղումն է։ Պահպանեք այն կամ ուղարկեք
+                ինքներդ Ձեզ, որպեսզի հետո ցանկացած պահի առանց գրանցվելու բացեք
+                հյուրերի ցանկը, սեղանները և QR սկաները։
               </p>
             </div>
 
             <div className="space-y-3.5">
               <div className="rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 space-y-2.5">
-                <p className="text-[13.5px] font-semibold text-[#C8B898]">
-                  Գաղտնի կառավարման հղում (Magic Link)
+                <p className="text-[14px] font-bold text-[#F3D192]">
+                  1. Ձեր կառավարման հղումը (միայն Ձեզ համար)
                 </p>
-                <p className="break-all rounded-xl border border-white/10 bg-[#111522] px-3.5 py-2.5 font-mono text-[14px] text-[#F3D192]">
+                <p className="break-all rounded-xl border border-white/10 bg-[#111522] px-3.5 py-2.5 font-mono text-[13.5px] text-[#F3D192]">
                   {`${getOrigin()}/manage/${newlyCreatedEvent.manage_token}`}
                 </p>
                 <button
@@ -1523,12 +1564,12 @@ export function OrganizerWorkspaceClient({
                   {copiedKey === "new-magic-link" ? (
                     <>
                       <Check className="h-5 w-5 text-[#34D399]" />
-                      <span>Հղումը պատճենված է</span>
+                      <span>Կառավարման հղումը պատճենված է</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-5 w-5 text-[#E8BA6B]" />
-                      <span>Պատճենել հղումը</span>
+                      <span>Պատճենել կառավարման հղումը</span>
                     </>
                   )}
                 </button>
@@ -1537,8 +1578,8 @@ export function OrganizerWorkspaceClient({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-2.5">
                   <div>
-                    <p className="text-[13.5px] font-semibold text-[#C8B898]">
-                      Անհատական PIN կոդ
+                    <p className="text-[14px] font-bold text-[#F3D192]">
+                      2. Անհատական PIN կոդ
                     </p>
                     <p className="mt-1.5 text-[32px] font-extrabold tracking-[0.22em] text-[#ECC074]">
                       {newlyCreatedEvent.manage_pin || "••••"}
@@ -1572,11 +1613,11 @@ export function OrganizerWorkspaceClient({
 
                 <div className="rounded-2xl border border-white/12 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-2.5">
                   <div>
-                    <p className="text-[13.5px] font-semibold text-[#C8B898]">
-                      Հյուրերի հրավիրատոմսի հղում
+                    <p className="text-[14px] font-bold text-[#FAF6EE]">
+                      3. Հյուրերի հրավերի հղում
                     </p>
-                    <p className="mt-1.5 break-all text-[13.5px] text-[#D4D8E2]">
-                      {`${getOrigin()}/e/${newlyCreatedEvent.slug}`}
+                    <p className="mt-1 text-[13px] text-[#98A0B3]">
+                      Սա ուղարկում եք Ձեր հյուրերին
                     </p>
                   </div>
                   <button
@@ -1592,7 +1633,7 @@ export function OrganizerWorkspaceClient({
                     {copiedKey === "new-guest-link" ? (
                       <>
                         <Check className="h-4 w-4 text-[#34D399]" />
-                        <span>Պատճենված է</span>
+                        <span>Հյուրերի հղումը պատճենված է</span>
                       </>
                     ) : (
                       <>
@@ -1605,7 +1646,7 @@ export function OrganizerWorkspaceClient({
               </div>
             </div>
 
-            <div className="pt-2">
+            <div className="space-y-2 pt-2 text-center">
               <button
                 type="button"
                 onClick={() => {
@@ -1619,9 +1660,12 @@ export function OrganizerWorkspaceClient({
                 }}
                 className="btn-brand flex min-h-[58px] w-full items-center justify-center gap-2 text-[19px] font-extrabold cursor-pointer"
               >
-                <CheckCircle2 className="h-5.5 w-5.5" />
-                <span>Լավ — Բացել միջոցառման էջը</span>
+                <span>Անցնել միջոցառմանը</span>
+                <ArrowRight className="h-5.5 w-5.5" />
               </button>
+              <p className="text-[13.5px] text-[#98A0B3]">
+                Սեղմեք՝ Ձեր միջոցառման կառավարման էջը բացելու համար
+              </p>
             </div>
           </section>
         ) : (
@@ -2094,7 +2138,7 @@ export function OrganizerWorkspaceClient({
               </button>
               <button
                 type="button"
-                onClick={() => setGuestsTablesView("tables")}
+                onClick={handleOpenTablesAndScrollBottom}
                 className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 text-[15px] font-bold transition-all cursor-pointer ${
                   guestsTablesView === "tables"
                     ? "border border-[#DBA354]/55 bg-[#DBA354]/18 text-[#F3D192]"
@@ -2102,7 +2146,7 @@ export function OrganizerWorkspaceClient({
                 }`}
               >
                 <TableProperties className="h-4.5 w-4.5" />
-                <span>Սեղաններ ({tableDistribution.tables.length})</span>
+                <span>Սեղան ({tableDistribution.tables.length})</span>
               </button>
             </div>
 
@@ -2466,27 +2510,69 @@ export function OrganizerWorkspaceClient({
 
             {guestsTablesView === "tables" && (
               <div className="space-y-6">
-            <div className="flex flex-col gap-3 rounded-3xl border border-white/10 bg-[#121622] p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-[22px] font-bold text-white">
-                  Սեղանների բաշխում
-                </h2>
-                <p className="text-[15px] text-slate-300">
-                  Տեսեք յուրաքանչյուր սեղանի զբաղված ու ազատ տեղերը և 1 հպումով
-                  տեղավորեք հյուրերին։
-                </p>
+            {/* Սեղանների ընդհանուր դաշտ և «Սեղան» ավելացնելու կոճակ */}
+            <div className="obsidian-glass rounded-3xl border-[#DBA354]/30 p-5 space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-[22px] font-bold text-[#FAF6EE]">
+                    Սեղանների ընդհանուր դաշտ
+                  </h2>
+                  <p className="text-[14.5px] text-[#B8BECB]">
+                    Ընդհանուր {tableDistribution.tables.length} սեղան •{" "}
+                    {tableDistribution.assignedCount} հյուր տեղավորված է •{" "}
+                    {tableDistribution.unassigned.length} դեռ ազատ
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleAddTableAndScrollBottom}
+                    className="btn-brand inline-flex min-h-[48px] items-center gap-1.5 px-5 text-[15.5px] cursor-pointer"
+                  >
+                    <Plus className="h-5 w-5" />
+                    <span>Սեղան (+1)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    disabled={activeBookings.length === 0}
+                    className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-bold text-white hover:border-[#E8BA6B] disabled:opacity-45 cursor-pointer"
+                  >
+                    <Printer className="h-4 w-4 text-[#E8BA6B]" />
+                    <span>Տպել</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-2 text-[15px] font-semibold text-slate-200">
-                  <span>Տեղեր մեկ սեղանում՝</span>
+              <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-4 sm:grid-cols-3">
+                <label className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px] font-semibold text-[#D8DCE6]">
+                  <span>Սեղանների քանակ</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={String(tableCount)}
+                    onChange={(e) => {
+                      const clean = sanitizePositiveIntInput(e.target.value, {
+                        allowZero: false,
+                        max: 100,
+                      });
+                      if (clean) setTableCount(Number(clean));
+                    }}
+                    className="w-20 rounded-lg border border-[#DBA354]/40 bg-[#111522] px-2.5 py-1 text-center text-[16px] font-extrabold text-[#ECC074] focus:border-[#E8BA6B] focus:outline-none"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px] font-semibold text-[#D8DCE6]">
+                  <span>Տեղեր / սեղան</span>
                   <select
                     disabled={savingTableCap}
                     value={tableDistribution.seatsPerTable}
                     onChange={(e) =>
                       handleUpdateTableCapacity(Number(e.target.value))
                     }
-                    className="min-h-[46px] rounded-xl border border-white/15 bg-[#0B0D13] px-3 text-[16px] font-bold text-[#E89B54]"
+                    className="min-h-[38px] rounded-lg border border-white/15 bg-[#111522] px-2.5 text-[15.5px] font-bold text-[#ECC074]"
                   >
                     {[4, 6, 8, 10, 12, 14, 16, 20].map((n) => (
                       <option key={n} value={n}>
@@ -2496,23 +2582,15 @@ export function OrganizerWorkspaceClient({
                   </select>
                 </label>
 
-                <button
-                  type="button"
-                  onClick={() => setTableCount((c) => c + 1)}
-                  className="min-h-[46px] rounded-xl border border-[#E89B54]/50 bg-[#E89B54]/12 px-4 text-[15px] font-bold text-[#F5B971] hover:bg-[#E89B54]/20 cursor-pointer"
-                >
-                  + Ավելացնել սեղան
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  disabled={activeBookings.length === 0}
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-bold text-white hover:border-[#E89B54] disabled:opacity-45 cursor-pointer"
-                >
-                  <Printer className="h-4 w-4 text-[#E89B54]" />
-                  <span>Տպել ըստ սեղանների</span>
-                </button>
+                <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px]">
+                  <span className="font-semibold text-[#98A0B3]">
+                    Ընդհանուր տեղեր
+                  </span>
+                  <span className="text-[17px] font-extrabold text-[#5EEAD4]">
+                    {tableDistribution.tables.length *
+                      tableDistribution.seatsPerTable}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -2900,6 +2978,7 @@ export function OrganizerWorkspaceClient({
                 );
               })}
             </div>
+                <div ref={tablesBottomRef} className="h-1" />
               </div>
             )}
           </div>
@@ -3507,17 +3586,50 @@ export function OrganizerWorkspaceClient({
                         </div>
                       )}
 
-                      {/* Հակիրճ տեքստ */}
-                      <div className="sm:col-span-2">
-                        <label className="block text-[15px] font-semibold text-[#D8DCE6]">
-                          Հրավերի տեքստ / մանրամասներ (ըստ ցանկության)
+                      {/* Հրավերի տեքստ + Պատրաստի տեքստերի օրինակներ ըստ առիթի */}
+                      <div className="sm:col-span-2 space-y-2.5">
+                        <label className="block text-[15.5px] font-bold text-[#FAF6EE]">
+                          Հրավերի տեքստ՝ ուղղված հյուրերին (ըստ ցանկության)
                         </label>
+
+                        {selectedCategoryConfig.organizerInviteTemplates.length >
+                          0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[13px] font-semibold text-[#C8B898]">
+                              Պատրաստի տեքստեր «{selectedCategoryConfig.shortLabel}»-ի
+                              համար (սեղմեք՝ ավտոմատ տեղադրելու համար)
+                            </p>
+                            <div className="flex flex-col gap-2">
+                              {selectedCategoryConfig.organizerInviteTemplates.map(
+                                (tpl, idx) => {
+                                  const selected =
+                                    description.trim() === tpl.trim();
+                                  return (
+                                    <button
+                                      key={idx}
+                                      type="button"
+                                      onClick={() => setDescription(tpl)}
+                                      className={`rounded-xl border px-3.5 py-2.5 text-left text-[14px] leading-snug transition cursor-pointer ${
+                                        selected
+                                          ? "border-[#E8BA6B] bg-[#DBA354]/20 font-semibold text-[#FAF6EE]"
+                                          : "border-white/12 bg-[#0B0D14]/85 text-[#C5CBD8] hover:border-[#DBA354]/55 hover:text-white"
+                                      }`}
+                                    >
+                                      «{tpl}»
+                                    </button>
+                                  );
+                                }
+                              )}
+                            </div>
+                          </div>
+                        )}
+
                         <textarea
-                          rows={2}
+                          rows={3}
                           value={description}
                           onChange={(e) => setDescription(e.target.value)}
                           placeholder={selectedCategoryConfig.descriptionPlaceholder}
-                          className="mt-1.5 w-full rounded-2xl border border-white/15 bg-[#0B0D14] p-3.5 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                          className="w-full rounded-2xl border border-white/15 bg-[#0B0D14] p-3.5 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -3529,7 +3641,7 @@ export function OrganizerWorkspaceClient({
                         className="btn-secondary-dark inline-flex items-center gap-2 px-5 cursor-pointer"
                       >
                         <ArrowLeft className="h-4.5 w-4.5" />
-                        <span>Հետ՝ Տեսակ և Ոճ</span>
+                        <span>Նախորդ էջ</span>
                       </button>
                       <button
                         type="button"
@@ -3700,7 +3812,7 @@ export function OrganizerWorkspaceClient({
                         className="btn-secondary-dark inline-flex items-center gap-2 px-5 cursor-pointer"
                       >
                         <ArrowLeft className="h-4.5 w-4.5" />
-                        <span>Հետ՝ Մանրամասներ</span>
+                        <span>Նախորդ էջ</span>
                       </button>
 
                       <button

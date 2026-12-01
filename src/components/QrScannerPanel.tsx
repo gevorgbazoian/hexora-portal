@@ -133,6 +133,7 @@ export function QrScannerPanel({
   const scannerContainerId = "hexora-qr-reader";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const scannerRef = useRef<any>(null);
+  const cameraBoxRef = useRef<HTMLDivElement | null>(null);
   const processingRef = useRef(false);
 
   const [cameraActive, setCameraActive] = useState(false);
@@ -226,6 +227,16 @@ export function QrScannerPanel({
       );
 
       setCameraActive(true);
+      if (typeof window !== "undefined") {
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            cameraBoxRef.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "center",
+            });
+          }, 120);
+        });
+      }
     } catch (err) {
       console.error("Camera start error:", err);
       setCameraError(
@@ -518,24 +529,34 @@ export function QrScannerPanel({
           </div>
         </div>
 
-        <div className="mt-5 overflow-hidden rounded-2xl border border-[#E89B54]/30 bg-[#0B0D13]">
+        <div
+          ref={cameraBoxRef}
+          className="scroll-mt-24 mt-5 overflow-hidden rounded-2xl border border-[#DBA354]/35 bg-[#0B0D13]"
+        >
           <div
             id={scannerContainerId}
-            className="mx-auto min-h-[260px] w-full max-w-[420px]"
+            className={`mx-auto w-full max-w-[420px] ${
+              cameraActive ? "min-h-[280px]" : "min-h-0"
+            }`}
           />
           {!cameraActive && (
-            <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#E89B54]/40 bg-[#171C2B] text-[#E89B54]">
-                <Camera className="h-8 w-8" />
+            <button
+              type="button"
+              onClick={startCamera}
+              className="group flex w-full flex-col items-center justify-center px-6 py-10 text-center transition hover:bg-[#DBA354]/[0.06] cursor-pointer"
+              aria-label="Միացնել տեսախցիկը"
+            >
+              <div className="flex h-20 w-20 items-center justify-center rounded-3xl border-2 border-[#E8BA6B]/60 bg-[#DBA354]/14 text-[#F3D192] shadow-[0_10px_28px_-10px_rgba(219,163,84,0.6)] transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
+                <Camera className="h-9 w-9" />
               </div>
-              <p className="mt-4 text-[18px] font-semibold text-white">
-                Տեսախցիկը պատրաստ է սկանավորման
+              <p className="mt-4 text-[18.5px] font-bold text-[#FAF6EE]">
+                Սեղմեք տեսախցիկի վրա՝ սկանավորելու համար
               </p>
-              <p className="mt-1 max-w-sm text-[15px] text-slate-400">
-                Սեղմեք «Միացնել տեսախցիկը»՝ վավեր անցագրերը 1 վայրկյանում
-                ստուգելու և կրկնակի մուտքը կանխելու համար։
+              <p className="mt-1 max-w-sm text-[15px] text-[#98A0B3]">
+                Կարող եք սեղմել այս իքոնի կամ վերևի «Միացնել տեսախցիկը» կոճակի
+                վրա։
               </p>
-            </div>
+            </button>
           )}
         </div>
 
