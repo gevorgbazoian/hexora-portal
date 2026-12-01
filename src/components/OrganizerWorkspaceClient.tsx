@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Copy,
   CreditCard,
   Download,
@@ -18,6 +19,7 @@ import {
   FileImage,
   Globe,
   KeyRound,
+  LayoutDashboard,
   Link2,
   Lock,
   LogOut,
@@ -71,7 +73,17 @@ import {
 } from "@/lib/event-categories";
 import { validateOrganizerContactInput } from "@/lib/contact-validation";
 
-type WorkspaceTab = "guests" | "tables" | "scanner" | "events";
+type WorkspaceTab = "overview" | "guests_tables" | "scanner";
+
+const QUICK_TIME_PRESETS = [
+  "14:00",
+  "16:00",
+  "17:00",
+  "18:00",
+  "19:00",
+  "20:00",
+  "21:00",
+];
 
 const SAVED_MANAGE_LINKS_KEY = "hexora_saved_manage_links";
 
@@ -145,12 +157,11 @@ export function OrganizerWorkspaceClient({
   const [activeEventId, setActiveEventId] = useState<string>(
     initialEvents[0]?.id || ""
   );
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(
-    workspaceMode === "organizer" &&
-      (initialEvents.length === 0 || Boolean(initialCreateMode))
-      ? "events"
-      : "guests"
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const [guestsTablesView, setGuestsTablesView] = useState<"guests" | "tables">(
+    "guests"
   );
+  const createFormRef = useRef<HTMLFormElement | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   // Կիսվելու և անվանական հրավեր-հղման գործիքներ
@@ -192,12 +203,30 @@ export function OrganizerWorkspaceClient({
   const [ageRestriction, setAgeRestriction] = useState(
     defaultNewMode === "ticket_slot" ? "18+" : ""
   );
-  const [eventDate, setEventDate] = useState(() => {
+  const [eventDatePart, setEventDatePart] = useState(() => {
     const d = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-    d.setHours(18, 0, 0, 0);
     const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   });
+  const [eventTimePart, setEventTimePart] = useState("18:00");
+  const eventDate = eventDatePart
+    ? `${eventDatePart}T${eventTimePart || "18:00"}`
+    : "";
+
+  function openCreateForm() {
+    setActiveTab("overview");
+    setCreateStep(1);
+    setCreateError(null);
+    setShowCreateForm(true);
+    if (typeof window !== "undefined") {
+      setTimeout(() => {
+        createFormRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 120);
+    }
+  }
   const [locationName, setLocationName] = useState("");
   const [mapUrl, setMapUrl] = useState("");
   const [tablesCountInput, setTablesCountInput] = useState("10");
@@ -364,7 +393,7 @@ export function OrganizerWorkspaceClient({
     );
     setCreateStep(1);
     setShowCreateForm(true);
-    setActiveTab("events");
+    setActiveTab("overview");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCreateMode, workspaceMode]);
 
@@ -727,7 +756,7 @@ export function OrganizerWorkspaceClient({
       await refreshWorkspace();
       if (authTab === "register" || initialCreateMode) {
         setShowCreateForm(true);
-        setActiveTab("events");
+        setActiveTab("overview");
       }
     } catch {
       setAuthError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
@@ -840,7 +869,7 @@ export function OrganizerWorkspaceClient({
         setNewlyCreatedEvent(createdMeta);
         persistSavedManageLink(createdMeta);
         setActiveEventId(data.event.id);
-        setActiveTab("guests");
+        setActiveTab("overview");
         if (typeof window !== "undefined") {
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
@@ -1436,37 +1465,27 @@ export function OrganizerWorkspaceClient({
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8 space-y-6">
-        {/* Նոր ստեղծված միջոցառման Magic Link + PIN քարտ (անմիջապես ստեղծելուց հետո) */}
-        {newlyCreatedEvent && (
-          <section className="obsidian-glass relative overflow-hidden rounded-[26px] border-2 border-[#E8BA6B]/60 p-5 sm:p-6 space-y-4 animate-fade-up">
+        {/* Նոր ստեղծված միջոցառման Magic Link + PIN էկրան՝ «Լավ» հաստատման կոճակով */}
+        {newlyCreatedEvent ? (
+          <section className="obsidian-glass relative mx-auto max-w-2xl overflow-hidden rounded-[28px] border-2 border-[#E8BA6B]/65 p-6 sm:p-8 space-y-5 animate-fade-up">
             <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-transparent via-[#F0C87C] to-transparent" />
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="space-y-1">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/45 bg-[#10B981]/15 px-3.5 py-1 text-[13.5px] font-bold text-[#6EE7B7]">
-                  <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
-                  <span>Միջոցառումը ստեղծված է</span>
-                </span>
-                <h2 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE] sm:text-[26px]">
-                  Պահպանեք Ձեր գաղտնի կառավարման հղումը և PIN կոդը
-                </h2>
-                <p className="text-[15px] text-[#C5CBD8]">
-                  Այս հղումով կարող եք ցանկացած պահի մուտք գործել «
-                  {newlyCreatedEvent.title}»-ի կառավարման էջ՝ նույնիսկ առանց
-                  մուտքանուն/գաղտնաբառի։
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNewlyCreatedEvent(null)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/12 bg-white/[0.04] text-[#B8BECB] hover:text-white cursor-pointer"
-                aria-label="Փակել"
-              >
-                <X className="h-5 w-5" />
-              </button>
+            <div className="space-y-2 text-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/45 bg-[#10B981]/15 px-4 py-1 text-[14px] font-bold text-[#6EE7B7]">
+                <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
+                <span>Միջոցառումը պատրաստ է</span>
+              </span>
+              <h1 className="font-serif-armenian text-[24px] font-bold text-[#FAF6EE] sm:text-[30px]">
+                Պահպանեք Ձեր գաղտնի կառավարման հղումը և PIN կոդը
+              </h1>
+              <p className="text-[15.5px] leading-relaxed text-[#C5CBD8]">
+                «<strong className="text-[#FAF6EE]">{newlyCreatedEvent.title}</strong>»
+                միջոցառման կառավարման էջը միշտ հասանելի է այս հղումով՝ նույնիսկ
+                առանց մուտք գործելու։
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-              <div className="md:col-span-2 rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 space-y-2.5">
+            <div className="space-y-3.5">
+              <div className="rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 space-y-2.5">
                 <p className="text-[13.5px] font-semibold text-[#C8B898]">
                   Գաղտնի կառավարման հղում (Magic Link)
                 </p>
@@ -1481,77 +1500,127 @@ export function OrganizerWorkspaceClient({
                       "new-magic-link"
                     )
                   }
-                  className="btn-brand inline-flex min-h-[48px] items-center justify-center gap-2 px-5 text-[16px] cursor-pointer"
+                  className="btn-secondary-dark inline-flex min-h-[48px] w-full items-center justify-center gap-2 px-5 text-[15.5px] cursor-pointer"
                 >
                   {copiedKey === "new-magic-link" ? (
                     <>
-                      <Check className="h-5 w-5" />
+                      <Check className="h-5 w-5 text-[#34D399]" />
                       <span>Հղումը պատճենված է</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="h-5 w-5" />
+                      <Copy className="h-5 w-5 text-[#E8BA6B]" />
                       <span>Պատճենել հղումը</span>
                     </>
                   )}
                 </button>
               </div>
 
-              <div className="rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-2.5">
-                <div>
-                  <p className="text-[13.5px] font-semibold text-[#C8B898]">
-                    Անհատական PIN կոդ
-                  </p>
-                  <p className="mt-2 text-[34px] font-extrabold tracking-[0.22em] text-[#ECC074]">
-                    {newlyCreatedEvent.manage_pin || "••••"}
-                  </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-2.5">
+                  <div>
+                    <p className="text-[13.5px] font-semibold text-[#C8B898]">
+                      Անհատական PIN կոդ
+                    </p>
+                    <p className="mt-1.5 text-[32px] font-extrabold tracking-[0.22em] text-[#ECC074]">
+                      {newlyCreatedEvent.manage_pin || "••••"}
+                    </p>
+                  </div>
+                  {newlyCreatedEvent.manage_pin && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopy(
+                          newlyCreatedEvent.manage_pin || "",
+                          "new-magic-pin"
+                        )
+                      }
+                      className="btn-secondary-dark inline-flex min-h-[44px] items-center justify-center gap-2 px-4 text-[14.5px] cursor-pointer"
+                    >
+                      {copiedKey === "new-magic-pin" ? (
+                        <>
+                          <Check className="h-4 w-4 text-[#34D399]" />
+                          <span>PIN-ը պատճենված է</span>
+                        </>
+                      ) : (
+                        <>
+                          <KeyRound className="h-4 w-4 text-[#E8BA6B]" />
+                          <span>Պատճենել PIN-ը</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
-                {newlyCreatedEvent.manage_pin && (
+
+                <div className="rounded-2xl border border-white/12 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-2.5">
+                  <div>
+                    <p className="text-[13.5px] font-semibold text-[#C8B898]">
+                      Հյուրերի հրավիրատոմսի հղում
+                    </p>
+                    <p className="mt-1.5 break-all text-[13.5px] text-[#D4D8E2]">
+                      {`${getOrigin()}/e/${newlyCreatedEvent.slug}`}
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
                       handleCopy(
-                        newlyCreatedEvent.manage_pin || "",
-                        "new-magic-pin"
+                        `${getOrigin()}/e/${newlyCreatedEvent.slug}`,
+                        "new-guest-link"
                       )
                     }
                     className="btn-secondary-dark inline-flex min-h-[44px] items-center justify-center gap-2 px-4 text-[14.5px] cursor-pointer"
                   >
-                    {copiedKey === "new-magic-pin" ? (
+                    {copiedKey === "new-guest-link" ? (
                       <>
                         <Check className="h-4 w-4 text-[#34D399]" />
-                        <span>PIN-ը պատճենված է</span>
+                        <span>Պատճենված է</span>
                       </>
                     ) : (
                       <>
-                        <KeyRound className="h-4 w-4 text-[#E8BA6B]" />
-                        <span>Պատճենել PIN-ը</span>
+                        <Link2 className="h-4 w-4 text-[#E8BA6B]" />
+                        <span>Պատճենել հյուրերի հղումը</span>
                       </>
                     )}
                   </button>
-                )}
+                </div>
               </div>
             </div>
-          </section>
-        )}
 
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const createdId = newlyCreatedEvent.id;
+                  setNewlyCreatedEvent(null);
+                  setActiveEventId(createdId);
+                  setActiveTab("overview");
+                  if (typeof window !== "undefined") {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }
+                }}
+                className="btn-brand flex min-h-[58px] w-full items-center justify-center gap-2 text-[19px] font-extrabold cursor-pointer"
+              >
+                <CheckCircle2 className="h-5.5 w-5.5" />
+                <span>Լավ — Բացել միջոցառման էջը</span>
+              </button>
+            </div>
+          </section>
+        ) : (
+        <>
         {/* Վերնագիր և ակտիվ իրադարձության ընտրիչ */}
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-col gap-3.5 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DBA354]/40 bg-[#DBA354]/12 px-3.5 py-1 text-[14px] font-semibold text-[#F3D192]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DBA354]/40 bg-[#DBA354]/12 px-3.5 py-1 text-[13.5px] font-semibold text-[#F3D192]">
               {workspaceMode === "manage_token"
                 ? "Ձեր հրավերի կառավարման էջը"
-                : `${organizer?.name} • ${
-                    organizer?.branch_track === "events_slots"
-                      ? "Միջոցառումներ և գրանցում"
-                      : "Անձնական տոներ և հրավերներ"
-                  }`}
+                : `${organizer?.name} • Կաբինետ`}
             </span>
-            <h1 className="font-serif-armenian mt-2 text-[28px] font-bold text-[#FAF6EE] sm:text-[34px]">
+            <h1 className="font-serif-armenian mt-2 text-[26px] font-bold text-[#FAF6EE] sm:text-[34px]">
               {activeEvent ? activeEvent.title : "Ստեղծեք Ձեր առաջին հրավերը"}
             </h1>
             {activeEvent && (
-              <p className="mt-1 text-[16.5px] text-[#B8BECB]">
+              <p className="mt-1 text-[15.5px] text-[#B8BECB]">
                 {formatArmenianDate(activeEvent.event_date)} •{" "}
                 {formatArmenianTime(activeEvent.event_date)} •{" "}
                 {activeEvent.location_name}
@@ -1565,7 +1634,7 @@ export function OrganizerWorkspaceClient({
                 <select
                   value={activeEvent?.id || ""}
                   onChange={(e) => setActiveEventId(e.target.value)}
-                  className="min-h-[52px] rounded-2xl border border-white/15 bg-[#10131C] px-4 text-[17px] text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none"
+                  className="min-h-[50px] max-w-full rounded-2xl border border-white/15 bg-[#10131C] px-4 text-[16px] text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none"
                 >
                   {events.map((ev) => (
                     <option key={ev.id} value={ev.id}>
@@ -1576,11 +1645,8 @@ export function OrganizerWorkspaceClient({
               )}
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab("events");
-                  setShowCreateForm(true);
-                }}
-                className="btn-brand inline-flex items-center gap-2 px-5 text-[16.5px] cursor-pointer"
+                onClick={openCreateForm}
+                className="btn-brand inline-flex items-center gap-2 px-5 text-[16px] cursor-pointer"
               >
                 <Plus className="h-5 w-5" />
                 <span>Նոր հրավեր ստեղծել</span>
@@ -1589,9 +1655,63 @@ export function OrganizerWorkspaceClient({
           )}
         </div>
 
-        {/* ԳԼԽԱՎՈՐ ՑՈՒՑԻՉՆԵՐ ԵՎ ՀՐԱՎԵՐԸ ՈՒՂԱՐԿԵԼՈՒ ՊԱՐԶ ԳՈՏԻ */}
+        {/* 3 ՀՍՏԱԿ, ՉԾԱՆՐԱԲԵՌՆՎԱԾ ԲԱԺԻՆ (Ընդհանուր / Հյուրեր ու Սեղաններ / QR ստուգում) */}
         {activeEvent && (
-          <>
+          <nav
+            aria-label="Կաբինետի բաժիններ"
+            className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#DBA354]/22 bg-[#10131C]/92 p-1.5 sm:gap-2 sm:p-2"
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTab("overview")}
+              className={`flex min-h-[52px] flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-1.5 text-[13px] sm:text-[16px] font-bold transition-all duration-200 cursor-pointer ${
+                activeTab === "overview"
+                  ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                  : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+              }`}
+            >
+              <LayoutDashboard className="h-4.5 w-4.5 shrink-0" />
+              <span className="text-center leading-tight">Ընդհանուր</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("guests_tables")}
+              className={`flex min-h-[52px] flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-1.5 text-[13px] sm:text-[16px] font-bold transition-all duration-200 cursor-pointer ${
+                activeTab === "guests_tables"
+                  ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                  : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+              }`}
+            >
+              <Users className="h-4.5 w-4.5 shrink-0" />
+              <span className="text-center leading-tight">
+                Հյուրեր ու Սեղաններ
+              </span>
+              {liveStats.pendingPayments > 0 && (
+                <span className="rounded-full bg-[#090A0E]/85 px-1.5 py-0.5 text-[11px] font-extrabold text-[#F3D192]">
+                  {liveStats.pendingPayments}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("scanner")}
+              className={`flex min-h-[52px] flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 sm:px-4 py-1.5 text-[13px] sm:text-[16px] font-bold transition-all duration-200 cursor-pointer ${
+                activeTab === "scanner"
+                  ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
+                  : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+              }`}
+            >
+              <ScanLine className="h-4.5 w-4.5 shrink-0" />
+              <span className="text-center leading-tight">QR ստուգում</span>
+            </button>
+          </nav>
+        )}
+
+        {/* ԲԱԺԻՆ 1 — ԸՆԴՀԱՆՈՒՐ (Հիմնական ցուցիչներ, հրավերի ուղարկում, նոր հրավերի ստեղծում) */}
+        {activeTab === "overview" && activeEvent && (
+          <div className="space-y-6">
             <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
               <div className="obsidian-subcard rounded-2xl p-5">
                 <p className="text-[15px] font-medium text-[#B8BECB]">Կգան</p>
@@ -1935,84 +2055,47 @@ export function OrganizerWorkspaceClient({
                 </div>
               )}
             </section>
-          </>
+          </div>
         )}
 
-        {/* ՆԵՐԴԻՐՆԵՐ */}
-        <div
-          className={`grid grid-cols-1 gap-2 rounded-2xl border border-[#DBA354]/20 bg-[#10131C]/90 p-2 ${
-            workspaceMode === "organizer" ? "sm:grid-cols-4" : "sm:grid-cols-3"
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setActiveTab("guests")}
-            className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-4 text-[16px] font-bold transition-all duration-200 cursor-pointer ${
-              activeTab === "guests"
-                ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
-                : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
-            }`}
-          >
-            <Users className="h-5 w-5" />
-            <span>Հյուրեր</span>
-            {liveStats.pendingPayments > 0 && (
-              <span className="rounded-full bg-[#090A0E]/85 px-2 py-0.5 text-[12px] font-extrabold text-[#F3D192]">
-                {liveStats.pendingPayments}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("tables")}
-            className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-4 text-[16px] font-bold transition-all duration-200 cursor-pointer ${
-              activeTab === "tables"
-                ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
-                : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
-            }`}
-          >
-            <TableProperties className="h-5 w-5" />
-            <span>Սեղան և աթոռ</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("scanner")}
-            className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-4 text-[16px] font-bold transition-all duration-200 cursor-pointer ${
-              activeTab === "scanner"
-                ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
-                : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
-            }`}
-          >
-            <ScanLine className="h-5 w-5" />
-            <span>Մուտքի ստուգում</span>
-          </button>
-
-          {workspaceMode === "organizer" && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("events")}
-              className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl px-4 text-[16px] font-bold transition-all duration-200 cursor-pointer ${
-                activeTab === "events"
-                  ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[inset_0_1px_0_rgba(255,248,228,0.5),0_8px_20px_-8px_rgba(219,163,84,0.6)]"
-                  : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
-              }`}
-            >
-              <Calendar className="h-5 w-5" />
-              <span>Իմ հրավերները ({events.length})</span>
-            </button>
-          )}
-        </div>
-
-        {/* ՆԵՐԴԻՐ 1 — ՀՅՈՒՐԵՐ ԵՎ ՆՍՏԵՑՄԱՆ ԲԱՇԽՈՒՄ (ՍԵՂԱՆ № + ԱԹՈՌ №) */}
-        {activeTab === "guests" && activeEvent && (
+        {/* ԲԱԺԻՆ 2 — ՀՅՈՒՐԵՐ ՈՒ ՍԵՂԱՆՆԵՐ (2 պարզ ենթաբաժին՝ Հյուրերի ցանկ և Սեղանների բաշխում) */}
+        {activeTab === "guests_tables" && activeEvent && (
           <div className="space-y-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="text-[22px] font-bold text-[#FAF6EE]">
-                Հյուրերի ցանկ ({activeBookings.length})
-              </h2>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
+            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/90 p-1.5">
+              <button
+                type="button"
+                onClick={() => setGuestsTablesView("guests")}
+                className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 text-[15px] font-bold transition-all cursor-pointer ${
+                  guestsTablesView === "guests"
+                    ? "border border-[#DBA354]/55 bg-[#DBA354]/18 text-[#F3D192]"
+                    : "text-[#98A0B3] hover:bg-white/[0.04] hover:text-white"
+                }`}
+              >
+                <Users className="h-4.5 w-4.5" />
+                <span>Հյուրերի ցանկ ({activeBookings.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGuestsTablesView("tables")}
+                className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-3 text-[15px] font-bold transition-all cursor-pointer ${
+                  guestsTablesView === "tables"
+                    ? "border border-[#DBA354]/55 bg-[#DBA354]/18 text-[#F3D192]"
+                    : "text-[#98A0B3] hover:bg-white/[0.04] hover:text-white"
+                }`}
+              >
+                <TableProperties className="h-4.5 w-4.5" />
+                <span>Սեղաններ ({tableDistribution.tables.length})</span>
+              </button>
+            </div>
+
+            {guestsTablesView === "guests" && (
+              <div className="space-y-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <h2 className="text-[22px] font-bold text-[#FAF6EE]">
+                    Հյուրերի ցանկ ({activeBookings.length})
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
                   type="button"
                   onClick={() => window.print()}
                   disabled={activeBookings.length === 0}
@@ -2360,12 +2443,11 @@ export function OrganizerWorkspaceClient({
                 })}
               </div>
             )}
-          </div>
-        )}
+              </div>
+            )}
 
-        {/* ՆԵՐԴԻՐ 2 — ՍԵՂԱՆՆԵՐԻ ԲԱՇԽՈՒՄ (ԶԲԱՂՎԱԾ / ԱԶԱՏ ՏԵՂԵՐԻ ՀԱՇՎԻՉՈՎ) */}
-        {activeTab === "tables" && activeEvent && (
-          <div className="space-y-6">
+            {guestsTablesView === "tables" && (
+              <div className="space-y-6">
             <div className="flex flex-col gap-3 rounded-3xl border border-white/10 bg-[#121622] p-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-[22px] font-bold text-white">
@@ -2800,10 +2882,12 @@ export function OrganizerWorkspaceClient({
                 );
               })}
             </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* ՆԵՐԴԻՐ 3 — ՄՈՒՏՔԻ QR ՍԿԱՆԵՐ (ԿԱՊՎԱԾ ՄԻԱՅՆ ԱՅՍ ՄԻՋՈՑԱՌՄԱՆ ՀԵՏ) */}
+        {/* ԲԱԺԻՆ 3 — QR ՍՏՈՒԳՈՒՄ (ԿԱՊՎԱԾ ՄԻԱՅՆ ԱՅՍ ՄԻՋՈՑԱՌՄԱՆ ՀԵՏ) */}
         {activeTab === "scanner" && activeEvent && (
           <QrScannerPanel
             eventId={activeEvent.id}
@@ -2813,31 +2897,14 @@ export function OrganizerWorkspaceClient({
           />
         )}
 
-        {/* ՆԵՐԴԻՐ 4 — ԻՄ ԻՐԱԴԱՐՁՈՒԹՅՈՒՆՆԵՐԸ (/organizer) */}
-        {activeTab === "events" && workspaceMode === "organizer" && (
+        {/* ՆՈՐ ՀՐԱՎԵՐԻ ՍՏԵՂԾՈՒՄ ԵՎ ԻՄ ՄՅՈՒՍ ՀՐԱՎԵՐՆԵՐԸ (ԸՆԴՀԱՆՈՒՐ ԲԱԺՆՈՒՄ) */}
+        {activeTab === "overview" && workspaceMode === "organizer" && (
           <div className="space-y-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="text-[22px] font-bold text-white">
-                Իմ իրադարձությունները ({events.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowCreateForm((v) => !v)}
-                className="btn-brand inline-flex items-center justify-center gap-2 px-6 cursor-pointer"
-              >
-                <Plus className="h-5 w-5" />
-                <span>
-                  {showCreateForm
-                    ? "Փակել ձևաթուղթը"
-                    : "Ստեղծել նոր հրավեր / միջոցառում"}
-                </span>
-              </button>
-            </div>
-
             {showCreateForm && (
               <form
+                ref={createFormRef}
                 onSubmit={handleCreateEvent}
-                className="obsidian-glass relative overflow-hidden rounded-[28px] border-[#DBA354]/40 p-5 sm:p-8 space-y-6 animate-fade-up"
+                className="scroll-mt-24 obsidian-glass relative overflow-hidden rounded-[28px] border-[#DBA354]/40 p-5 sm:p-8 space-y-6 animate-fade-up"
               >
                 <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#E8BA6B]/85 to-transparent" />
 
@@ -2957,47 +3024,72 @@ export function OrganizerWorkspaceClient({
                       </div>
                     </div>
 
-                    {/* 3 վիզուալ շաբլոն + Կենդանի նախադիտում */}
-                    <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-                      <div className="space-y-3">
-                        <label className="flex items-center gap-2 text-[15.5px] font-bold text-[#FAF6EE]">
-                          <Palette className="h-5 w-5 text-[#E8BA6B]" />
-                          <span>Ընտրեք հրավիրատոմսի վիզուալ ոճը (3 շաբլոն)</span>
-                        </label>
-                        <div className="space-y-2.5">
+                    {/* 3 վիզուալ շաբլոն՝ հստակ «Ընտրված է» նշանով + Անմիջապես տեսանելի կենդանի նախադիտում */}
+                    <div className="space-y-4">
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="flex items-center gap-2 text-[15.5px] font-bold text-[#FAF6EE]">
+                            <Palette className="h-5 w-5 text-[#E8BA6B]" />
+                            <span>Ընտրեք ոճը (փոփոխությունը երևում է ներքևում)</span>
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:gap-3">
                           {EVENT_THEME_LIST.map((t) => {
                             const active = themePresetDraft === t.id;
+                            const shortName =
+                              t.id === "classic_aristocratic"
+                                ? "Դասական"
+                                : t.id === "warm_family"
+                                ? "Մինիմալ / Ջերմ"
+                                : "Dark & Gold";
                             return (
                               <button
                                 key={t.id}
                                 type="button"
                                 onClick={() => setThemePresetDraft(t.id)}
-                                className={`flex w-full items-center gap-3.5 rounded-2xl border-2 p-4 text-left transition-all cursor-pointer ${
+                                className={`relative flex flex-col items-center justify-between gap-2 rounded-2xl border-2 p-2.5 sm:p-3.5 text-center transition-all cursor-pointer ${
                                   active
-                                    ? "border-[#E8BA6B] bg-[#DBA354]/[0.14] shadow-[inset_0_1px_0_rgba(243,209,146,0.2)]"
+                                    ? "border-[#F0C87C] bg-[#DBA354]/[0.16] ring-2 ring-[#E8BA6B]/35 shadow-[0_8px_22px_-8px_rgba(219,163,84,0.65)]"
                                     : "border-white/12 bg-[#0B0D14]/85 hover:border-[#DBA354]/55"
                                 }`}
                               >
-                                <span
-                                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 text-[15px] font-bold"
+                                {/* Վիզուալ մինի-քարտ */}
+                                <div
+                                  className="relative flex h-12 sm:h-14 w-full flex-col items-center justify-center overflow-hidden rounded-xl border"
                                   style={{
                                     backgroundColor: t.swatchBg,
                                     borderColor: t.swatchAccent,
-                                    color: t.swatchText,
                                   }}
                                 >
-                                  Աա
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-[16px] font-bold text-[#FAF6EE]">
-                                    {t.name}
-                                  </p>
-                                  <p className="mt-0.5 text-[13px] leading-snug text-[#98A0B3]">
-                                    {t.subtitle}
-                                  </p>
+                                  <span
+                                    className="absolute inset-x-0 top-0 h-[3px]"
+                                    style={{ backgroundColor: t.swatchAccent }}
+                                  />
+                                  <span
+                                    className="font-serif-armenian text-[15px] sm:text-[17px] font-bold"
+                                    style={{ color: t.swatchText }}
+                                  >
+                                    Աա
+                                  </span>
+                                  <span
+                                    className="mt-0.5 h-[2px] w-7 rounded-full"
+                                    style={{ backgroundColor: t.swatchAccent }}
+                                  />
                                 </div>
-                                {active && (
-                                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[#E8BA6B]" />
+
+                                <p className="text-[12.5px] sm:text-[14.5px] font-bold leading-tight text-[#FAF6EE]">
+                                  {shortName}
+                                </p>
+
+                                {active ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#F0C87C] to-[#DAA04C] px-2.5 py-0.5 text-[11px] sm:text-[12px] font-extrabold text-[#090A0E]">
+                                    <Check className="h-3 w-3 shrink-0" />
+                                    <span>Ընտրված է</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] sm:text-[12px] font-semibold text-[#8E96A8]">
+                                    Ընտրել
+                                  </span>
                                 )}
                               </button>
                             );
@@ -3072,20 +3164,62 @@ export function OrganizerWorkspaceClient({
                         />
                       </div>
 
-                      <div>
-                        <label className="block text-[15.5px] font-semibold text-[#E8EAF0]">
-                          Ամսաթիվ և ժամ *
-                        </label>
-                        <input
-                          type="datetime-local"
-                          required
-                          value={eventDate}
-                          onChange={(e) => setEventDate(e.target.value)}
-                          className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D14] px-4 text-[17px] text-white focus:border-[#E8BA6B] focus:outline-none"
-                        />
+                      {/* Ամսաթիվ և Ժամ՝ հստակ տարանջատված մոբայլի համար + արագ ժամի ընտրություն */}
+                      <div className="sm:col-span-2 grid gap-4 sm:grid-cols-2 rounded-2xl border border-[#DBA354]/25 bg-[#0B0D14]/80 p-4">
+                        <div className="space-y-1.5">
+                          <label className="flex items-center gap-1.5 text-[15px] font-bold text-[#FAF6EE]">
+                            <Calendar className="h-4.5 w-4.5 text-[#E8BA6B]" />
+                            <span>Ամսաթիվ (Օր / Ամիս / Տարի) *</span>
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={eventDatePart}
+                            onChange={(e) => setEventDatePart(e.target.value)}
+                            className="min-h-[52px] w-full rounded-xl border border-white/15 bg-[#111522] px-4 text-[17px] font-semibold text-white focus:border-[#E8BA6B] focus:outline-none"
+                          />
+                          {eventDate && (
+                            <p className="text-[13px] font-semibold text-[#ECC074]">
+                              Ընտրված օր՝ {formatArmenianDate(eventDate)}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="flex items-center gap-1.5 text-[15px] font-bold text-[#FAF6EE]">
+                            <Clock className="h-4.5 w-4.5 text-[#E8BA6B]" />
+                            <span>Սկսման ժամը (Ժամ : Րոպե) *</span>
+                          </label>
+                          <input
+                            type="time"
+                            required
+                            value={eventTimePart}
+                            onChange={(e) => setEventTimePart(e.target.value)}
+                            className="min-h-[52px] w-full rounded-xl border border-white/15 bg-[#111522] px-4 text-[17px] font-semibold text-white focus:border-[#E8BA6B] focus:outline-none"
+                          />
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {QUICK_TIME_PRESETS.map((preset) => {
+                              const active = eventTimePart === preset;
+                              return (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setEventTimePart(preset)}
+                                  className={`min-h-[34px] rounded-lg px-2.5 text-[13px] font-bold transition cursor-pointer ${
+                                    active
+                                      ? "bg-[#E8BA6B] text-[#090A0E]"
+                                      : "border border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/60 hover:text-white"
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
 
-                      <div>
+                      <div className="sm:col-span-2">
                         <label className="block text-[15.5px] font-semibold text-[#E8EAF0]">
                           Վայրը / Հասցեն *
                         </label>
@@ -3569,8 +3703,25 @@ export function OrganizerWorkspaceClient({
               </form>
             )}
 
-            {/* Կազմակերպչի սեփական իրադարձությունների քարտերը */}
-            <div className="grid gap-5 md:grid-cols-2">
+            {/* Կազմակերպչի սեփական իրադարձությունների կոմպակտ ցանկը */}
+            {events.length > 0 && (
+              <div className="space-y-3.5 pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[19px] font-bold text-[#FAF6EE]">
+                    Իմ հրավերները ({events.length})
+                  </h2>
+                  {!showCreateForm && (
+                    <button
+                      type="button"
+                      onClick={openCreateForm}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/12 px-4 text-[14.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20 cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Ստեղծել նոր հրավեր</span>
+                    </button>
+                  )}
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
               {events.map((ev) => {
                 const isSelected = ev.id === activeEvent?.id;
                 return (
@@ -3622,7 +3773,10 @@ export function OrganizerWorkspaceClient({
                         type="button"
                         onClick={() => {
                           setActiveEventId(ev.id);
-                          setActiveTab("guests");
+                          setActiveTab("overview");
+                          if (typeof window !== "undefined") {
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }
                         }}
                         className="btn-brand flex-1 px-4 text-[16px] cursor-pointer"
                       >
@@ -3660,8 +3814,12 @@ export function OrganizerWorkspaceClient({
                   </article>
                 );
               })}
-            </div>
+                </div>
+              </div>
+            )}
           </div>
+        )}
+        </>
         )}
 
         <div className="pt-8">

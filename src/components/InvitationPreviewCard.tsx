@@ -52,22 +52,48 @@ export function InvitationPreviewCard({
     (s) => s.title.trim() || s.location.trim()
   );
 
+  const themeVisualMeta =
+    themePreset === "warm_family"
+      ? {
+          glow: "radial-gradient(ellipse 85% 60% at 50% 0%, rgba(226, 178, 100, 0.24) 0%, transparent 72%)",
+          frameStyle: "border-2 border-[#E2B264]/55",
+          tag: "Մինիմալ / Ջերմ",
+        }
+      : themePreset === "evening_night"
+      ? {
+          glow: "radial-gradient(ellipse 85% 60% at 50% 0%, rgba(229, 200, 150, 0.16) 0%, rgba(30, 41, 70, 0.35) 55%, transparent 80%)",
+          frameStyle: "border-2 border-[#E5C896]/50",
+          tag: "Dark & Gold",
+        }
+      : {
+          glow: "radial-gradient(ellipse 85% 60% at 50% 0%, rgba(219, 163, 84, 0.22) 0%, transparent 72%)",
+          frameStyle: "border-2 border-[#DBA354]/60",
+          tag: "Դասական / Էլեգանտ",
+        };
+
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-[13px] font-bold uppercase tracking-wider text-[#E8BA6B]">
-          Կենդանի նախադիտում (Preview)
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="inline-flex items-center gap-1.5 text-[13px] font-bold uppercase tracking-wider text-[#E8BA6B]">
+          <span className="h-2 w-2 rounded-full bg-[#10B981]" />
+          <span>Կենդանի նախադիտում</span>
         </span>
-        <span className="text-[12.5px] font-semibold text-[#98A0B3]">
-          {theme.name}
+        <span className="rounded-full border border-[#DBA354]/45 bg-[#DBA354]/14 px-2.5 py-0.5 text-[12px] font-bold text-[#F3D192]">
+          {themeVisualMeta.tag}
         </span>
       </div>
 
       <div
-        className={`relative overflow-hidden rounded-[24px] p-5 transition-all duration-300 ${theme.cardClass}`}
+        key={themePreset}
+        className={`relative overflow-hidden rounded-[24px] p-5 transition-all duration-300 animate-fade-up ${theme.cardClass} ${themeVisualMeta.frameStyle}`}
       >
         <div
-          className={`absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r ${theme.topBarGradient}`}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{ background: themeVisualMeta.glow }}
+        />
+        <div
+          className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${theme.topBarGradient}`}
         />
 
         <div className="text-center">
