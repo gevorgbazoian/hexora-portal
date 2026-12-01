@@ -2147,9 +2147,7 @@ export function OrganizerWorkspaceClient({
               </div>
             )}
 
-            <div className="obsidian-glass relative overflow-hidden rounded-[26px] border-[#DBA354]/30 p-5 sm:p-6 space-y-5">
-              <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#E8BA6B]/80 to-transparent" />
-
+            <div className="rounded-[26px] border border-[#DBA354]/30 bg-[#121622] p-5 sm:p-6 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.8)]">
               {!isEditingProfile ? (
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="flex items-start gap-3.5 min-w-0">
@@ -2200,13 +2198,13 @@ export function OrganizerWorkspaceClient({
                       className="btn-brand inline-flex !min-h-[46px] items-center justify-center gap-2 px-4 text-[14.5px] cursor-pointer"
                     >
                       <Plus className="h-4.5 w-4.5" />
-                      <span>Ստեղծել նոր առիթ</span>
+                      <span>Ստեղծել հրավեր / միջոցառում</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={openProfileEdit}
-                      className="btn-secondary-dark inline-flex !min-h-[46px] items-center justify-center gap-1.5 px-4 !text-[14.5px] cursor-pointer"
+                      className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-[#DBA354]/35 bg-[#0B0D13] px-4 text-[14.5px] font-semibold text-[#FAF6EE] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/12 cursor-pointer"
                     >
                       <Edit3 className="h-4 w-4 text-[#E8BA6B]" />
                       <span>Խմբագրել</span>
@@ -2215,7 +2213,7 @@ export function OrganizerWorkspaceClient({
                     <button
                       type="button"
                       onClick={handleOrganizerLogout}
-                      className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-[#0B0D13]/90 px-3.5 text-[14px] font-semibold text-slate-300 hover:border-[#EF4444]/60 hover:text-[#FCA5A5] cursor-pointer"
+                      className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-[#0B0D13] px-3.5 text-[14px] font-semibold text-slate-300 transition hover:border-[#EF4444]/60 hover:text-[#FCA5A5] cursor-pointer"
                     >
                       <LogOut className="h-4 w-4" />
                       <span>Դուրս գալ</span>
@@ -2778,33 +2776,35 @@ export function OrganizerWorkspaceClient({
           </section>
         ) : (
         <>
-        {/* Վերնագիր և ակտիվ իրադարձության ընտրիչ */}
-        <div className="flex flex-col gap-3.5 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DBA354]/40 bg-[#DBA354]/12 px-3.5 py-1 text-[13.5px] font-semibold text-[#F3D192]">
-              {workspaceMode === "manage_token"
-                ? "Ձեր հրավերի կառավարման էջը"
-                : `${organizer?.name} • Կաբինետ`}
-            </span>
-            <h1 className="font-serif-armenian mt-2 text-[26px] font-bold text-[#FAF6EE] sm:text-[34px]">
-              {activeEvent ? activeEvent.title : "Ստեղծեք Ձեր առաջին հրավերը"}
-            </h1>
-            {activeEvent && (
-              <p className="mt-1 text-[15.5px] text-[#B8BECB]">
-                {formatArmenianDate(activeEvent.event_date)} •{" "}
-                {formatArmenianTime(activeEvent.event_date)} •{" "}
-                {activeEvent.location_name}
-              </p>
-            )}
-          </div>
+        {/* Ակտիվ իրադարձության վերնագիր և ընտրիչ (առանց կրկնվող «Ստեղծել» կոճակի) */}
+        {(activeEvent || workspaceMode === "manage_token") && (
+          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              {workspaceMode === "manage_token" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DBA354]/40 bg-[#DBA354]/12 px-3.5 py-1 text-[13.5px] font-semibold text-[#F3D192]">
+                  Ձեր հրավերի կառավարման էջը
+                </span>
+              )}
+              <h2 className="font-serif-armenian mt-1 text-[24px] font-bold text-[#FAF6EE] sm:text-[32px]">
+                {activeEvent
+                  ? activeEvent.title
+                  : "Ստեղծեք Ձեր առաջին հրավերը"}
+              </h2>
+              {activeEvent && (
+                <p className="mt-1 text-[15.5px] text-[#B8BECB]">
+                  {formatArmenianDate(activeEvent.event_date)} •{" "}
+                  {formatArmenianTime(activeEvent.event_date)} •{" "}
+                  {activeEvent.location_name}
+                </p>
+              )}
+            </div>
 
-          {workspaceMode === "organizer" && (
-            <div className="flex flex-wrap items-center gap-2.5">
-              {events.length > 1 && (
+            {workspaceMode === "organizer" && events.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2.5">
                 <select
                   value={activeEvent?.id || ""}
                   onChange={(e) => setActiveEventId(e.target.value)}
-                  className="min-h-[50px] max-w-full rounded-2xl border border-white/15 bg-[#10131C] px-4 text-[16px] text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none"
+                  className="min-h-[48px] max-w-full rounded-2xl border border-white/15 bg-[#10131C] px-4 text-[16px] text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none"
                 >
                   {events.map((ev) => (
                     <option key={ev.id} value={ev.id}>
@@ -2812,18 +2812,10 @@ export function OrganizerWorkspaceClient({
                     </option>
                   ))}
                 </select>
-              )}
-              <button
-                type="button"
-                onClick={openCreateForm}
-                className="btn-brand inline-flex items-center gap-2 px-5 text-[16px] cursor-pointer"
-              >
-                <Plus className="h-5 w-5" />
-                <span>Նոր հրավեր ստեղծել</span>
-              </button>
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 3 ՀՍՏԱԿ, ՉԾԱՆՐԱԲԵՌՆՎԱԾ ԲԱԺԻՆ (Ընդհանուր / Հյուրեր ու Սեղաններ / QR ստուգում) */}
         {activeEvent && (
