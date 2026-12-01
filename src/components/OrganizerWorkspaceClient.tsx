@@ -213,6 +213,24 @@ export function OrganizerWorkspaceClient({
     ? `${eventDatePart}T${eventTimePart || "18:00"}`
     : "";
 
+  function scrollToCreateFormTop() {
+    if (typeof window === "undefined") return;
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        createFormRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 60);
+    });
+  }
+
+  function goToCreateStep(step: 1 | 2 | 3) {
+    setCreateError(null);
+    setCreateStep(step);
+    scrollToCreateFormTop();
+  }
+
   function openCreateForm() {
     setActiveTab("overview");
     setCreateStep(1);
@@ -2919,12 +2937,12 @@ export function OrganizerWorkspaceClient({
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/90 p-1.5">
+                  <div className="grid grid-cols-3 gap-2.5 sm:gap-3 rounded-2xl border border-white/10 bg-[#0B0D14]/90 p-2">
                     {(
                       [
-                        { step: 1 as const, label: "1. Տեսակ և Ոճ" },
-                        { step: 2 as const, label: "2. Մանրամասներ" },
-                        { step: 3 as const, label: "3. Հղում և Պատրաստ" },
+                        { step: 1 as const, num: "Քայլ 1", title: "Տեսակ և Ոճ" },
+                        { step: 2 as const, num: "Քայլ 2", title: "Մանրամասներ" },
+                        { step: 3 as const, num: "Քայլ 3", title: "Հղում և Պատրաստ" },
                       ]
                     ).map((s) => {
                       const active = createStep === s.step;
@@ -2933,19 +2951,25 @@ export function OrganizerWorkspaceClient({
                         <button
                           key={s.step}
                           type="button"
-                          onClick={() => {
-                            setCreateError(null);
-                            setCreateStep(s.step);
-                          }}
-                          className={`min-h-[46px] rounded-xl px-2 text-[14px] sm:text-[15px] font-bold transition-all cursor-pointer ${
+                          onClick={() => goToCreateStep(s.step)}
+                          className={`flex min-h-[54px] flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-2.5 py-2 text-center transition-all cursor-pointer ${
                             active
                               ? "bg-gradient-to-br from-[#F0C87C] via-[#DAA04C] to-[#C28632] text-[#090A0E] shadow-[0_6px_16px_-6px_rgba(219,163,84,0.65)]"
                               : done
                               ? "border border-[#DBA354]/40 bg-[#DBA354]/12 text-[#F3D192]"
-                              : "text-[#98A0B3] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
+                              : "border border-white/[0.06] bg-white/[0.02] text-[#98A0B3] hover:bg-white/[0.05] hover:text-[#FAF6EE]"
                           }`}
                         >
-                          {s.label}
+                          <span
+                            className={`text-[11px] sm:text-[13px] font-extrabold uppercase tracking-wide ${
+                              active ? "text-[#1E1508]/85" : "text-[#E8BA6B]"
+                            }`}
+                          >
+                            {s.num}
+                          </span>
+                          <span className="text-[12.5px] sm:text-[14.5px] font-bold leading-tight">
+                            {s.title}
+                          </span>
                         </button>
                       );
                     })}
@@ -3136,7 +3160,7 @@ export function OrganizerWorkspaceClient({
                       )}
                       <button
                         type="button"
-                        onClick={() => setCreateStep(2)}
+                        onClick={() => goToCreateStep(2)}
                         className="btn-brand inline-flex items-center gap-2 px-7 cursor-pointer"
                       >
                         <span>Հաջորդ քայլ՝ Մանրամասներ</span>
@@ -3501,7 +3525,7 @@ export function OrganizerWorkspaceClient({
                     <div className="flex flex-wrap justify-between gap-3 border-t border-white/10 pt-4">
                       <button
                         type="button"
-                        onClick={() => setCreateStep(1)}
+                        onClick={() => goToCreateStep(1)}
                         className="btn-secondary-dark inline-flex items-center gap-2 px-5 cursor-pointer"
                       >
                         <ArrowLeft className="h-4.5 w-4.5" />
@@ -3516,8 +3540,7 @@ export function OrganizerWorkspaceClient({
                             );
                             return;
                           }
-                          setCreateError(null);
-                          setCreateStep(3);
+                          goToCreateStep(3);
                         }}
                         className="btn-brand inline-flex items-center gap-2 px-7 cursor-pointer"
                       >
@@ -3673,7 +3696,7 @@ export function OrganizerWorkspaceClient({
                     <div className="flex flex-wrap justify-between gap-3 border-t border-white/10 pt-4">
                       <button
                         type="button"
-                        onClick={() => setCreateStep(2)}
+                        onClick={() => goToCreateStep(2)}
                         className="btn-secondary-dark inline-flex items-center gap-2 px-5 cursor-pointer"
                       >
                         <ArrowLeft className="h-4.5 w-4.5" />
