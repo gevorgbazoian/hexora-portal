@@ -1764,15 +1764,27 @@ export function OrganizerWorkspaceClient({
           <BrandMark />
           <div className="flex items-center gap-2.5">
             {organizer && (
-              <div className="hidden md:flex flex-col text-right mr-1 leading-tight">
+              <Link
+                href="/profile"
+                className="hidden md:flex flex-col text-right mr-1 leading-tight rounded-xl px-2.5 py-1 transition hover:bg-white/[0.05]"
+                title="Բացել և խմբագրել իմ պրոֆիլը"
+              >
                 <span className="text-[15px] font-bold text-white">
                   {organizer.name}
                 </span>
                 <span className="text-[13px] text-slate-400">
                   {organizer.contact}
                 </span>
-              </div>
+              </Link>
             )}
+            <Link
+              href="/profile"
+              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-[#DBA354]/40 bg-[#DBA354]/12 px-3.5 text-[14.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20"
+              title="Իմ պրոֆիլը և տվյալների խմբագրում"
+            >
+              <UserCheck className="h-4 w-4 shrink-0" />
+              <span className="hidden sm:inline">Իմ պրոֆիլը</span>
+            </Link>
             <button
               type="button"
               onClick={refreshWorkspace}

@@ -52,6 +52,12 @@ export default async function HomePage() {
               Օրինակներ
             </a>
             <Link
+              href="/profile"
+              className="inline-flex min-h-[44px] items-center rounded-xl border border-[#DBA354]/30 bg-[#DBA354]/[0.08] px-3 text-[13.5px] font-semibold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/16 sm:min-h-[48px] sm:px-4 sm:text-[15.5px]"
+            >
+              Իմ պրոֆիլը
+            </Link>
+            <Link
               href="/organizer"
               className="btn-secondary-dark inline-flex items-center justify-center whitespace-nowrap px-3 text-[13.5px] sm:px-5 sm:text-[16px]"
             >

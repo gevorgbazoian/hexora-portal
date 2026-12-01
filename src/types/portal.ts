@@ -209,3 +209,33 @@ export interface AdminUserRecord {
   events: AdminUserEventSummary[];
   participations: AdminUserParticipationSummary[];
 }
+
+export interface UserProfileParticipation {
+  booking_id: string;
+  event_id: string;
+  event_title: string;
+  event_slug: string;
+  event_date: string;
+  event_location: string;
+  event_mode: EventMode;
+  order_code: string;
+  pass_code: string;
+  guest_name: string;
+  guest_contact: string;
+  wish_text: string;
+  rsvp_status: RsvpStatus;
+  payment_status: PaymentStatus;
+  pass_status: PassStatus;
+  table_number: string | null;
+  seat_number: string | null;
+  created_at: string;
+}
+
+export interface UserProfileSnapshot {
+  role: "organizer" | "guest";
+  organizer: PublicOrganizer | null;
+  name: string;
+  contact: string;
+  created_events: AdminUserEventSummary[];
+  participations: UserProfileParticipation[];
+}

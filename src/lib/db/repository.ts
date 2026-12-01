@@ -19,6 +19,8 @@ import {
   RsvpStatus,
   ScheduleItem,
   SlotWithAvailability,
+  UserProfileParticipation,
+  UserProfileSnapshot,
 } from "@/types/portal";
 import {
   validateGuestContact,
@@ -2737,11 +2739,33 @@ export async function updateEventTableCapacity(
 export async function updateOrganizerProfile(
   organizerId: string,
   updates: {
+    name?: string;
+    contact?: string;
     default_payment_details?: string;
     telegram_target?: string;
   }
 ): Promise<PublicOrganizer | null> {
   const cleanUpdates: Partial<Organizer> = {};
+
+  if (updates.name !== undefined) {
+    const trimmedName = updates.name.trim();
+    if (trimmedName.length < 2) {
+      throw new Error("Խնդրում ենք մուտքագրել առնվազն 2 նիշից բաղկացած անուն։");
+    }
+    cleanUpdates.name = trimmedName;
+  }
+
+  if (updates.contact !== undefined) {
+    const trimmedContact = updates.contact.trim();
+    const check = validateOrganizerContactInput(trimmedContact);
+    if (!check.valid) {
+      throw new Error(
+        check.error || "Խնդրում ենք նշել ճիշտ հեռախոսահամար կամ էլ․ փոստ։"
+      );
+    }
+    cleanUpdates.contact = normalizeOrganizerContact(check.formatted);
+  }
+
   if (updates.default_payment_details !== undefined) {
     cleanUpdates.default_payment_details =
       updates.default_payment_details.trim();
@@ -2752,9 +2776,40 @@ export async function updateOrganizerProfile(
 
   if (isPostgresConfigured()) {
     const pool = await ensurePostgresReady();
+    const existingRes = await pool.query(
+      "select * from public.organizers where id = $1 limit 1",
+      [organizerId]
+    );
+    if (existingRes.rows.length === 0) return null;
+    const existing = mapPgOrganizer(existingRes.rows[0]);
+    const oldNormContact = normalizeOrganizerContact(existing.contact);
+
+    if (
+      cleanUpdates.contact &&
+      cleanUpdates.contact !== existing.contact
+    ) {
+      const dupRes = await pool.query(
+        "select id from public.organizers where contact = $1 and id <> $2 limit 1",
+        [cleanUpdates.contact, organizerId]
+      );
+      if (dupRes.rows.length > 0) {
+        throw new Error(
+          "Այս հեռախոսահամարով կամ էլ․ փոստով արդեն կա գրանցված կազմակերպիչ։"
+        );
+      }
+    }
+
     const sets: string[] = [];
     const values: unknown[] = [];
     let i = 1;
+    if (cleanUpdates.name !== undefined) {
+      sets.push(`name = $${i++}`);
+      values.push(cleanUpdates.name);
+    }
+    if (cleanUpdates.contact !== undefined) {
+      sets.push(`contact = $${i++}`);
+      values.push(cleanUpdates.contact);
+    }
     if (cleanUpdates.default_payment_details !== undefined) {
       sets.push(`default_payment_details = $${i++}`);
       values.push(cleanUpdates.default_payment_details);
@@ -2764,18 +2819,77 @@ export async function updateOrganizerProfile(
       values.push(cleanUpdates.telegram_target);
     }
     if (sets.length === 0) {
-      return getOrganizerById(organizerId);
+      return toPublicOrganizer(existing);
     }
     values.push(organizerId);
     const res = await pool.query(
       `update public.organizers set ${sets.join(", ")} where id = $${i} returning *`,
       values
     );
-    return res.rows[0] ? toPublicOrganizer(mapPgOrganizer(res.rows[0])) : null;
+    const updated = res.rows[0] ? mapPgOrganizer(res.rows[0]) : null;
+    if (!updated) return null;
+
+    // Եթե փոխվել է անունը կամ կոնտակտը, թարմացնում ենք նաև իր հյուրի գրանցումները
+    if (
+      oldNormContact &&
+      (cleanUpdates.name !== undefined || cleanUpdates.contact !== undefined)
+    ) {
+      const bkRes = await pool.query("select id, guest_contact from public.bookings_passes");
+      const matchingIds = bkRes.rows
+        .filter(
+          (row: { id: string; guest_contact?: string }) =>
+            row.guest_contact &&
+            normalizeOrganizerContact(String(row.guest_contact)) === oldNormContact
+        )
+        .map((row: { id: string }) => row.id);
+
+      if (matchingIds.length > 0) {
+        await pool.query(
+          `update public.bookings_passes
+           set guest_name = coalesce($1, guest_name),
+               guest_contact = coalesce($2, guest_contact)
+           where id = any($3::text[])`,
+          [
+            cleanUpdates.name ?? null,
+            cleanUpdates.contact ?? null,
+            matchingIds,
+          ]
+        );
+      }
+    }
+
+    return toPublicOrganizer(updated);
   }
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseServerClient()!;
+    const { data: existing } = await sb
+      .from("organizers")
+      .select("*")
+      .eq("id", organizerId)
+      .maybeSingle();
+    if (!existing) return null;
+    const oldNormContact = normalizeOrganizerContact(
+      (existing as Organizer).contact
+    );
+
+    if (
+      cleanUpdates.contact &&
+      cleanUpdates.contact !== (existing as Organizer).contact
+    ) {
+      const { data: dup } = await sb
+        .from("organizers")
+        .select("id")
+        .eq("contact", cleanUpdates.contact)
+        .neq("id", organizerId)
+        .maybeSingle();
+      if (dup) {
+        throw new Error(
+          "Այս հեռախոսահամարով կամ էլ․ փոստով արդեն կա գրանցված կազմակերպիչ։"
+        );
+      }
+    }
+
     const { data, error } = await sb
       .from("organizers")
       .update(cleanUpdates)
@@ -2783,13 +2897,79 @@ export async function updateOrganizerProfile(
       .select("*")
       .maybeSingle();
     if (error || !data) return null;
+
+    if (
+      oldNormContact &&
+      (cleanUpdates.name !== undefined || cleanUpdates.contact !== undefined)
+    ) {
+      const { data: allBookings } = await sb
+        .from("bookings_passes")
+        .select("id, guest_contact");
+      const matchingIds = ((allBookings || []) as { id: string; guest_contact?: string }[])
+        .filter(
+          (row) =>
+            row.guest_contact &&
+            normalizeOrganizerContact(row.guest_contact) === oldNormContact
+        )
+        .map((row) => row.id);
+
+      if (matchingIds.length > 0) {
+        const bkUpdates: Partial<BookingPass> = {};
+        if (cleanUpdates.name !== undefined) bkUpdates.guest_name = cleanUpdates.name;
+        if (cleanUpdates.contact !== undefined) {
+          bkUpdates.guest_contact = cleanUpdates.contact;
+        }
+        await sb
+          .from("bookings_passes")
+          .update(bkUpdates)
+          .in("id", matchingIds);
+      }
+    }
+
     return toPublicOrganizer(data as Organizer);
   }
 
   const store = readLocalStore();
   const idx = store.organizers.findIndex((o) => o.id === organizerId);
   if (idx === -1) return null;
+
+  const oldNormContact = normalizeOrganizerContact(store.organizers[idx].contact);
+  if (
+    cleanUpdates.contact &&
+    cleanUpdates.contact !== store.organizers[idx].contact
+  ) {
+    const dup = store.organizers.find(
+      (o) => o.id !== organizerId && o.contact === cleanUpdates.contact
+    );
+    if (dup) {
+      throw new Error(
+        "Այս հեռախոսահամարով կամ էլ․ փոստով արդեն կա գրանցված կազմակերպիչ։"
+      );
+    }
+  }
+
   store.organizers[idx] = { ...store.organizers[idx], ...cleanUpdates };
+
+  if (
+    oldNormContact &&
+    (cleanUpdates.name !== undefined || cleanUpdates.contact !== undefined)
+  ) {
+    store.bookings_passes = store.bookings_passes.map((b) =>
+      b.guest_contact &&
+      normalizeOrganizerContact(b.guest_contact) === oldNormContact
+        ? {
+            ...b,
+            ...(cleanUpdates.name !== undefined
+              ? { guest_name: cleanUpdates.name }
+              : {}),
+            ...(cleanUpdates.contact !== undefined
+              ? { guest_contact: cleanUpdates.contact }
+              : {}),
+          }
+        : b
+    );
+  }
+
   writeLocalStore(store);
   return toPublicOrganizer(store.organizers[idx]);
 }
@@ -3135,4 +3315,279 @@ export async function listAdminUsers(): Promise<AdminUserRecord[]> {
     store.events,
     store.bookings_passes
   );
+}
+
+function buildParticipationFromBooking(
+  bk: BookingPass,
+  ev: PortalEvent | undefined
+): UserProfileParticipation {
+  return {
+    booking_id: bk.id,
+    event_id: bk.event_id,
+    event_title: ev?.title || "Անհայտ միջոցառում",
+    event_slug: ev?.slug || "",
+    event_date: ev?.event_date || bk.created_at,
+    event_location: ev?.location_name || "",
+    event_mode: ev?.mode || "invitation",
+    order_code: bk.order_code,
+    pass_code: bk.pass_code,
+    guest_name: bk.guest_name,
+    guest_contact: bk.guest_contact || "",
+    wish_text: bk.wish_text || "",
+    rsvp_status: bk.rsvp_status,
+    payment_status: bk.payment_status,
+    pass_status: bk.pass_status,
+    table_number: bk.table_number ?? null,
+    seat_number: bk.seat_number ?? null,
+    created_at: bk.created_at,
+  };
+}
+
+export async function getUserProfileSnapshot(input: {
+  organizerId?: string | null;
+  passCodes?: string[];
+  lookupContact?: string;
+  lookupName?: string;
+  lookupOrderCode?: string;
+}): Promise<UserProfileSnapshot> {
+  const organizer = input.organizerId
+    ? await getOrganizerById(input.organizerId)
+    : null;
+
+  const cleanPassCodes = Array.from(
+    new Set(
+      (input.passCodes || [])
+        .map((c) => String(c || "").trim().toUpperCase())
+        .filter((c) => c.length >= 6)
+    )
+  ).slice(0, 60);
+
+  const cleanOrderCode = (input.lookupOrderCode || "").trim().toUpperCase();
+  const cleanLookupContact = (input.lookupContact || "").trim();
+  const cleanLookupName = (input.lookupName || "").trim().toLowerCase();
+  const normLookupContact = cleanLookupContact
+    ? normalizeOrganizerContact(cleanLookupContact)
+    : "";
+  const normOrgContact = organizer?.contact
+    ? normalizeOrganizerContact(organizer.contact)
+    : "";
+
+  let allEvents: PortalEvent[] = [];
+  let allBookings: BookingPass[] = [];
+
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const [evRes, bkRes] = await Promise.all([
+      pool.query("select * from public.events order by created_at desc"),
+      pool.query(
+        "select * from public.bookings_passes order by created_at desc"
+      ),
+    ]);
+    allEvents = evRes.rows.map(mapPgEvent);
+    allBookings = bkRes.rows.map(mapPgBooking);
+  } else if (isSupabaseConfigured()) {
+    const sb = getSupabaseServerClient()!;
+    const [{ data: evs }, { data: bks }] = await Promise.all([
+      sb.from("events").select("*").order("created_at", { ascending: false }),
+      sb
+        .from("bookings_passes")
+        .select("*")
+        .order("created_at", { ascending: false }),
+    ]);
+    allEvents = (evs || []) as PortalEvent[];
+    allBookings = (bks || []) as BookingPass[];
+  } else {
+    const store = readLocalStore();
+    allEvents = [...store.events].sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+    allBookings = [...store.bookings_passes].sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  const eventById = new Map(allEvents.map((e) => [e.id, e]));
+
+  const createdEvents = organizer
+    ? allEvents
+        .filter((ev) => ev.organizer_id === organizer.id)
+        .map((ev) => ({
+          id: ev.id,
+          title: ev.title,
+          slug: ev.slug,
+          manage_token: ev.manage_token,
+          manage_pin: ev.manage_pin || "",
+          mode: ev.mode,
+          created_at: ev.created_at,
+        }))
+    : [];
+
+  const passCodeSet = new Set(cleanPassCodes);
+  const matchedBookings: BookingPass[] = [];
+  const seenIds = new Set<string>();
+
+  for (const bk of allBookings) {
+    if (seenIds.has(bk.id)) continue;
+    const bkNormContact = bk.guest_contact?.trim()
+      ? normalizeOrganizerContact(bk.guest_contact)
+      : "";
+    const bkPassUpper = bk.pass_code.toUpperCase();
+    const bkOrderUpper = bk.order_code.toUpperCase();
+    const bkGroupUpper = (bk.group_code || "").toUpperCase();
+
+    let matches = false;
+
+    if (passCodeSet.has(bkPassUpper)) {
+      matches = true;
+    } else if (normOrgContact && bkNormContact === normOrgContact) {
+      matches = true;
+    } else if (
+      cleanOrderCode.length >= 4 &&
+      (bkOrderUpper === cleanOrderCode ||
+        bkGroupUpper === cleanOrderCode ||
+        bkPassUpper === cleanOrderCode)
+    ) {
+      matches = true;
+    } else if (
+      normLookupContact.length >= 5 &&
+      cleanLookupName.length >= 2 &&
+      bkNormContact === normLookupContact &&
+      bk.guest_name.toLowerCase().includes(cleanLookupName)
+    ) {
+      matches = true;
+    }
+
+    if (matches) {
+      seenIds.add(bk.id);
+      matchedBookings.push(bk);
+    }
+  }
+
+  const participations = matchedBookings.map((bk) =>
+    buildParticipationFromBooking(bk, eventById.get(bk.event_id))
+  );
+
+  const primaryBooking = matchedBookings[0];
+  const resolvedName = organizer?.name || primaryBooking?.guest_name || "";
+  const resolvedContact =
+    organizer?.contact || primaryBooking?.guest_contact || "";
+
+  return {
+    role: organizer ? "organizer" : "guest",
+    organizer,
+    name: resolvedName,
+    contact: resolvedContact,
+    created_events: createdEvents,
+    participations,
+  };
+}
+
+export async function updateUserProfileAndPasses(input: {
+  organizerId?: string | null;
+  passCodes?: string[];
+  name?: string;
+  contact?: string;
+  telegram_target?: string;
+  default_payment_details?: string;
+}): Promise<{
+  updatedPassesCount: number;
+  organizer: PublicOrganizer | null;
+  name: string;
+  contact: string;
+}> {
+  const cleanName = input.name !== undefined ? input.name.trim() : undefined;
+  if (cleanName !== undefined && cleanName.length < 2) {
+    throw new Error("Խնդրում ենք մուտքագրել առնվազն 2 նիշից բաղկացած անուն։");
+  }
+
+  const cleanPassCodes = Array.from(
+    new Set(
+      (input.passCodes || [])
+        .map((c) => String(c || "").trim().toUpperCase())
+        .filter((c) => c.length >= 6)
+    )
+  ).slice(0, 60);
+
+  let updatedOrganizer: PublicOrganizer | null = null;
+  let finalGuestContact: string | undefined = undefined;
+
+  if (input.organizerId) {
+    updatedOrganizer = await updateOrganizerProfile(input.organizerId, {
+      name: cleanName,
+      contact: input.contact,
+      telegram_target: input.telegram_target,
+      default_payment_details: input.default_payment_details,
+    });
+    finalGuestContact = updatedOrganizer?.contact;
+  } else if (input.contact !== undefined) {
+    const trimmed = input.contact.trim();
+    if (trimmed) {
+      const check = validateGuestContact(trimmed, { required: false });
+      if (!check.valid) {
+        throw new Error(
+          check.error || "Խնդրում ենք նշել ճիշտ հեռախոսահամար կամ էլ․ փոստ։"
+        );
+      }
+      finalGuestContact = check.formatted;
+    } else {
+      finalGuestContact = "";
+    }
+  }
+
+  let updatedPassesCount = 0;
+
+  if (
+    cleanPassCodes.length > 0 &&
+    (cleanName !== undefined || finalGuestContact !== undefined)
+  ) {
+    if (isPostgresConfigured()) {
+      const pool = await ensurePostgresReady();
+      const res = await pool.query(
+        `update public.bookings_passes
+         set guest_name = coalesce($1, guest_name),
+             guest_contact = coalesce($2, guest_contact)
+         where upper(pass_code) = any($3::text[])
+         returning id`,
+        [cleanName ?? null, finalGuestContact ?? null, cleanPassCodes]
+      );
+      updatedPassesCount = res.rowCount || 0;
+    } else if (isSupabaseConfigured()) {
+      const sb = getSupabaseServerClient()!;
+      const updates: Partial<BookingPass> = {};
+      if (cleanName !== undefined) updates.guest_name = cleanName;
+      if (finalGuestContact !== undefined) {
+        updates.guest_contact = finalGuestContact;
+      }
+      const { data } = await sb
+        .from("bookings_passes")
+        .update(updates)
+        .in("pass_code", cleanPassCodes)
+        .select("id");
+      updatedPassesCount = (data || []).length;
+    } else {
+      const store = readLocalStore();
+      const codeSet = new Set(cleanPassCodes);
+      store.bookings_passes = store.bookings_passes.map((b) => {
+        if (!codeSet.has(b.pass_code.toUpperCase())) return b;
+        updatedPassesCount += 1;
+        return {
+          ...b,
+          ...(cleanName !== undefined ? { guest_name: cleanName } : {}),
+          ...(finalGuestContact !== undefined
+            ? { guest_contact: finalGuestContact }
+            : {}),
+        };
+      });
+      writeLocalStore(store);
+    }
+  }
+
+  return {
+    updatedPassesCount,
+    organizer: updatedOrganizer,
+    name: updatedOrganizer?.name || cleanName || "",
+    contact: updatedOrganizer?.contact || finalGuestContact || "",
+  };
 }

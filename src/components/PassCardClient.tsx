@@ -638,6 +638,17 @@ export function PassCardClient({
           </div>
         )}
 
+        {/* Հյուրի անձնական պրոֆիլ և տվյալների խմբագրում */}
+        <div className="flex justify-center">
+          <Link
+            href="/profile"
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-[#DBA354]/35 bg-[#DBA354]/10 px-5 text-[15.5px] font-bold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/18"
+          >
+            <Users className="h-4.5 w-4.5 text-[#E8BA6B]" />
+            <span>Իմ պրոֆիլը • բոլոր անցագրերը և խմբագրում</span>
+          </Link>
+        </div>
+
         {/* Viral Loop — Հյուրից → Կազմակերպիչ */}
         <section className="obsidian-glass relative overflow-hidden rounded-[26px] border-[#DBA354]/35 p-6 text-center space-y-3.5 animate-fade-up">
           <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#E8BA6B]/80 to-transparent" />

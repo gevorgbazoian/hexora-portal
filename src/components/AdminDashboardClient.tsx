@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -103,6 +103,9 @@ export function AdminDashboardClient({
     "all" | "organizer" | "guest"
   >("all");
   const [copiedUserKey, setCopiedUserKey] = useState<string | null>(null);
+  const [selectedUserProfileId, setSelectedUserProfileId] = useState<
+    string | null
+  >(null);
   const [selectedEventFilter, setSelectedEventFilter] = useState<string>("all");
   const [refreshing, setRefreshing] = useState(false);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
@@ -442,11 +445,15 @@ export function AdminDashboardClient({
   }, [users]);
 
   const filteredUsers = useMemo(() => {
-    const q = userSearch.trim().toLowerCase();
+    const rawQ = userSearch.trim().toLowerCase();
+    const qDigits = rawQ.replace(/\D/g, "");
+    const qTokens = rawQ.split(/\s+/).filter(Boolean);
+
     return users.filter((u) => {
       if (userRoleFilter !== "all" && u.role !== userRoleFilter) return false;
-      if (!q) return true;
-      const haystack = [
+      if (!rawQ) return true;
+
+      const textParts = [
         u.name,
         u.phone,
         u.email,
@@ -454,12 +461,48 @@ export function AdminDashboardClient({
         u.telegram_target || "",
         ...u.events.flatMap((ev) => [ev.title, ev.slug, ev.manage_pin || ""]),
         ...u.participations.flatMap((p) => [p.event_title, p.order_code]),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(q);
+      ];
+      const haystack = textParts.join(" ").toLowerCase();
+
+      // Թվանշանային որոնում հեռախոսահամարի համար (օր․՝ 099123456, +37499123456, 99123456)
+      if (qDigits.length >= 3) {
+        const phoneDigits = `${u.phone} ${u.contact}`.replace(/\D/g, "");
+        const strippedArmeniaQuery = qDigits.startsWith("0")
+          ? qDigits.slice(1)
+          : qDigits.startsWith("374")
+          ? qDigits.slice(3)
+          : qDigits;
+        if (
+          phoneDigits.includes(qDigits) ||
+          (strippedArmeniaQuery.length >= 3 &&
+            phoneDigits.includes(strippedArmeniaQuery))
+        ) {
+          return true;
+        }
+      }
+
+      if (haystack.includes(rawQ)) return true;
+      // Անուն + ազգանուն կամ մի քանի բառով որոնում (ցանկացած հերթականությամբ)
+      return qTokens.every((token) => haystack.includes(token));
     });
   }, [users, userSearch, userRoleFilter]);
+
+  const selectedUserProfile = useMemo(
+    () =>
+      selectedUserProfileId
+        ? users.find((u) => u.id === selectedUserProfileId) || null
+        : null,
+    [users, selectedUserProfileId]
+  );
+
+  useEffect(() => {
+    if (!selectedUserProfileId) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setSelectedUserProfileId(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedUserProfileId]);
 
   async function handleCopyUserValue(key: string, text: string) {
     try {
@@ -615,6 +658,378 @@ export function AdminDashboardClient({
 
   return (
     <div className="min-h-screen bg-[#08090D] text-[#F5F2EB] pb-16">
+      {/* Օգտատիրոջ ամբողջական պրոֆիլի պատուհան */}
+      {selectedUserProfile && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5 backdrop-blur-sm"
+          onClick={() => setSelectedUserProfileId(null)}
+        >
+          <div
+            className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[#DBA354]/40 bg-[#121622] p-5 sm:p-7 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Պրոֆիլի վերնագիր */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DBA354]/45 bg-gradient-to-br from-[#F0C87C]/25 via-[#DAA04C]/15 to-[#0B0D13] text-[20px] font-extrabold text-[#F3D192]">
+                  {(selectedUserProfile.name || "Օ")
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((p) => p[0] || "")
+                    .join("")
+                    .toUpperCase()}
+                </div>
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[22px] font-bold text-[#FAF6EE] break-words">
+                      {selectedUserProfile.name}
+                    </h3>
+                    <span
+                      className={`inline-flex items-center rounded-full px-3 py-0.5 text-[12px] font-bold ${
+                        selectedUserProfile.role === "organizer"
+                          ? "border border-[#DBA354]/45 bg-[#DBA354]/15 text-[#F3D192]"
+                          : "border border-[#10B981]/35 bg-[#10B981]/15 text-[#34D399]"
+                      }`}
+                    >
+                      {selectedUserProfile.role === "organizer"
+                        ? "Կազմակերպիչ"
+                        : "Հյուր / Մասնակից"}
+                    </span>
+                    {selectedUserProfile.branch_track && (
+                      <span className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 text-[12px] font-semibold text-slate-300">
+                        {selectedUserProfile.branch_track ===
+                        "personal_celebrations"
+                          ? "Անձնական տոներ"
+                          : "Միջոցառումներ"}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[13px] text-slate-400">
+                    Գրանցվել է՝{" "}
+                    <span className="font-semibold text-slate-200">
+                      {selectedUserProfile.created_at
+                        ? `${formatArmenianDate(
+                            selectedUserProfile.created_at
+                          )} • ${formatArmenianTime(
+                            selectedUserProfile.created_at
+                          )}`
+                        : "—"}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedUserProfileId(null)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                aria-label="Փակել պրոֆիլը"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Կապի տվյալներ՝ զանգելու և պատճենելու կոճակներով */}
+            {(() => {
+              const modalPhone =
+                selectedUserProfile.phone ||
+                (!selectedUserProfile.email ? selectedUserProfile.contact : "");
+              const modalDial = modalPhone.replace(/[^\d+]/g, "");
+              const phoneCopyKey = `modal-phone-${selectedUserProfile.id}`;
+              const emailCopyKey = `modal-email-${selectedUserProfile.id}`;
+
+              return (
+                <div className="rounded-2xl border border-white/10 bg-[#0B0D13]/90 p-4 space-y-3">
+                  <p className="text-[12px] font-bold uppercase tracking-wider text-[#E8BA6B]">
+                    Կապի տվյալներ
+                  </p>
+
+                  {modalPhone && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-[16px] font-semibold text-white break-all">
+                        <Phone className="h-4 w-4 text-[#E8BA6B]" />
+                        {modalPhone}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {modalDial && (
+                          <a
+                            href={`tel:${modalDial}`}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#10B981]/15 px-3 text-[13px] font-bold text-[#6EE7B7] hover:bg-[#10B981]/25"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                            <span>Զանգել</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyUserValue(phoneCopyKey, modalPhone)
+                          }
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-3 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
+                        >
+                          {copiedUserKey === phoneCopyKey ? (
+                            <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                          )}
+                          <span>
+                            {copiedUserKey === phoneCopyKey
+                              ? "Պատճենված է"
+                              : "Պատճենել"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedUserProfile.email && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-[15px] text-slate-200 break-all">
+                        <Mail className="h-4 w-4 text-[#E8BA6B]" />
+                        {selectedUserProfile.email}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={`mailto:${selectedUserProfile.email}`}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-white/15 bg-[#121622] px-3 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
+                        >
+                          <Mail className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                          <span>Գրել</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyUserValue(
+                              emailCopyKey,
+                              selectedUserProfile.email
+                            )
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-white/15 bg-[#121622] px-3 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
+                        >
+                          {copiedUserKey === emailCopyKey ? (
+                            <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                          )}
+                          <span>
+                            {copiedUserKey === emailCopyKey
+                              ? "Պատճենված է"
+                              : "Պատճենել"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedUserProfile.telegram_target && (
+                    <p className="text-[14px] text-slate-300">
+                      Telegram՝{" "}
+                      <strong className="text-white">
+                        {selectedUserProfile.telegram_target}
+                      </strong>
+                    </p>
+                  )}
+
+                  {!modalPhone &&
+                    !selectedUserProfile.email &&
+                    !selectedUserProfile.telegram_target && (
+                      <p className="text-[14px] text-slate-400">
+                        Կապի տվյալ նշված չէ։
+                      </p>
+                    )}
+                </div>
+              );
+            })()}
+
+            {/* Կազմակերպած բոլոր միջոցառումները */}
+            <div className="space-y-2.5">
+              <p className="text-[13px] font-bold uppercase tracking-wider text-[#E8BA6B]">
+                Կազմակերպած միջոցառումներ ({selectedUserProfile.events.length})
+              </p>
+              {selectedUserProfile.events.length === 0 ? (
+                <p className="rounded-2xl border border-white/10 bg-[#0B0D13]/60 px-4 py-3 text-[14px] text-slate-400">
+                  Կազմակերպած միջոցառումներ չունի։
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {selectedUserProfile.events.map((ev) => {
+                    const origin =
+                      typeof window !== "undefined"
+                        ? window.location.origin
+                        : "";
+                    const guestKey = `modal-guest-${ev.id}`;
+                    const manageKey = `modal-manage-${ev.id}`;
+                    const pinKey = `modal-pin-${ev.id}`;
+
+                    return (
+                      <div
+                        key={ev.id}
+                        className="rounded-2xl border border-[#DBA354]/25 bg-[#0B0D13]/90 p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[16px] font-bold text-white break-words">
+                              {ev.title}
+                            </p>
+                            <p className="text-[13px] text-slate-400">
+                              {ev.mode === "invitation"
+                                ? "Հրավիրատոմս"
+                                : "Միջոցառում / Սլոթ"}{" "}
+                              • /e/{ev.slug}
+                            </p>
+                          </div>
+                          <Link
+                            href={`/e/${ev.slug}`}
+                            target="_blank"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>Բացել</span>
+                          </Link>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyUserValue(
+                                guestKey,
+                                `${origin}/e/${ev.slug}`
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
+                          >
+                            {copiedUserKey === guestKey ? (
+                              <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                            )}
+                            <span>
+                              {copiedUserKey === guestKey
+                                ? "Պատճենված է"
+                                : "Հյուրերի հղում"}
+                            </span>
+                          </button>
+
+                          <Link
+                            href={`/manage/${ev.manage_token}`}
+                            target="_blank"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
+                          >
+                            <KeyRound className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                            <span>Կառավարել</span>
+                          </Link>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyUserValue(
+                                manageKey,
+                                `${origin}/manage/${ev.manage_token}`
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
+                          >
+                            {copiedUserKey === manageKey ? (
+                              <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                            )}
+                            <span>
+                              {copiedUserKey === manageKey
+                                ? "Պատճենված է"
+                                : "Պատճենել գաղտնի հղումը"}
+                            </span>
+                          </button>
+
+                          {ev.manage_pin && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopyUserValue(pinKey, ev.manage_pin || "")
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#DBA354]/40 bg-[#DBA354]/12 px-2.5 py-1.5 text-[13px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20 cursor-pointer"
+                            >
+                              <span>
+                                {copiedUserKey === pinKey
+                                  ? "PIN պատճենված է"
+                                  : `PIN՝ ${ev.manage_pin}`}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Բոլոր մասնակցությունները */}
+            <div className="space-y-2.5">
+              <p className="text-[13px] font-bold uppercase tracking-wider text-[#34D399]">
+                Մասնակցություններ ({selectedUserProfile.participations.length})
+              </p>
+              {selectedUserProfile.participations.length === 0 ? (
+                <p className="rounded-2xl border border-white/10 bg-[#0B0D13]/60 px-4 py-3 text-[14px] text-slate-400">
+                  Մասնակցություններ չունի։
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {selectedUserProfile.participations.map((p) => (
+                    <div
+                      key={p.booking_id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D13]/90 px-4 py-3 text-[14px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-white break-words">
+                          {p.event_title}
+                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-400">
+                          <span className="font-bold text-[#E8BA6B]">
+                            #{p.order_code}
+                          </span>
+                          {p.table_number && (
+                            <span>
+                              • {p.table_number}
+                              {p.seat_number ? ` / ${p.seat_number}` : ""}
+                            </span>
+                          )}
+                          <span>
+                            •{" "}
+                            {p.rsvp_status === "declined"
+                              ? "Չի կարող գալ"
+                              : p.pass_status === "used"
+                              ? "Մուտք է գործել"
+                              : p.payment_status === "pending"
+                              ? "Սպասում է վճարման"
+                              : p.payment_status === "rejected"
+                              ? "Մերժված"
+                              : "Հաստատված"}
+                          </span>
+                        </div>
+                      </div>
+
+                      {p.rsvp_status === "attending" && (
+                        <Link
+                          href={`/p/${p.pass_code}`}
+                          target="_blank"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-3 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
+                        >
+                          <QrCode className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                          <span>Բացել QR</span>
+                        </Link>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Կտրոնի նախադիտման պատուհան */}
       {receiptModalUrl && (
         <div
@@ -1784,22 +2199,33 @@ export function AdminDashboardClient({
                 Որոնման արդյունքներով օգտատեր չի գտնվել։
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 {filteredUsers.map((user) => {
                   const isOrganizer = user.role === "organizer";
                   const phoneDisplay =
                     user.phone || (!user.email ? user.contact : "");
+                  const dialNumber = phoneDisplay.replace(/[^\d+]/g, "");
+                  const cardPhoneCopyKey = `card-phone-${user.id}`;
 
                   return (
                     <article
                       key={user.id}
-                      className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-6 space-y-4"
+                      onClick={() => setSelectedUserProfileId(user.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedUserProfileId(user.id);
+                        }
+                      }}
+                      className="group rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-6 space-y-4 transition hover:border-[#DBA354]/55 hover:bg-[#151A28] cursor-pointer focus:outline-none focus:border-[#E8BA6B]"
                     >
                       {/* Վերնագիր՝ անուն, դեր, ուղղություն, գրանցման ամսաթիվ */}
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div className="min-w-0 space-y-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-[20px] font-bold text-[#FAF6EE] break-words">
+                            <h3 className="text-[20px] font-bold text-[#FAF6EE] group-hover:text-[#F3D192] transition-colors break-words">
                               {user.name}
                             </h3>
                             <span
@@ -1822,15 +2248,49 @@ export function AdminDashboardClient({
                             )}
                           </div>
 
-                          {/* Կոնտակտային տվյալներ */}
-                          <div className="flex flex-wrap items-center gap-2.5 text-[15px] text-slate-200">
+                          {/* Կոնտակտային տվյալներ + արագ զանգ / պատճենում */}
+                          <div className="flex flex-wrap items-center gap-2 text-[14.5px] text-slate-200">
                             {phoneDisplay && (
-                              <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B0D13] px-3 py-1.5">
+                              <div
+                                className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B0D13] px-3 py-1.5"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 <Phone className="h-4 w-4 text-[#E8BA6B]" />
-                                <span className="break-all">
+                                <span className="break-all font-medium">
                                   {phoneDisplay}
                                 </span>
-                              </span>
+                                {dialNumber && (
+                                  <a
+                                    href={`tel:${dialNumber}`}
+                                    className="ml-1 inline-flex items-center rounded-lg bg-[#10B981]/15 px-2 py-0.5 text-[12px] font-bold text-[#6EE7B7] hover:bg-[#10B981]/25"
+                                    title="Զանգել"
+                                  >
+                                    Զանգել
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleCopyUserValue(
+                                      cardPhoneCopyKey,
+                                      phoneDisplay
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-0.5 text-[12px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer"
+                                  title="Պատճենել հեռախոսահամարը"
+                                >
+                                  {copiedUserKey === cardPhoneCopyKey ? (
+                                    <Check className="h-3 w-3 text-[#34D399]" />
+                                  ) : (
+                                    <Copy className="h-3 w-3 text-[#E8BA6B]" />
+                                  )}
+                                  <span>
+                                    {copiedUserKey === cardPhoneCopyKey
+                                      ? "Պատճենված"
+                                      : "Պատճենել"}
+                                  </span>
+                                </button>
+                              </div>
                             )}
                             {user.email && (
                               <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B0D13] px-3 py-1.5">
@@ -1846,191 +2306,56 @@ export function AdminDashboardClient({
                           </div>
                         </div>
 
-                        <div className="shrink-0 text-[13px] text-slate-400 sm:text-right">
-                          <p>Գրանցման ամսաթիվ</p>
-                          <p className="mt-0.5 font-semibold text-slate-200">
-                            {user.created_at
-                              ? `${formatArmenianDate(
-                                  user.created_at
-                                )} • ${formatArmenianTime(user.created_at)}`
-                              : "—"}
-                          </p>
+                        <div className="flex flex-row items-center justify-between gap-3 sm:flex-col sm:items-end shrink-0">
+                          <div className="text-[13px] text-slate-400 sm:text-right">
+                            <p>Գրանցման ամսաթիվ</p>
+                            <p className="mt-0.5 font-semibold text-slate-200">
+                              {user.created_at
+                                ? `${formatArmenianDate(
+                                    user.created_at
+                                  )} • ${formatArmenianTime(user.created_at)}`
+                                : "—"}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedUserProfileId(user.id);
+                            }}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3.5 text-[13.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/25 cursor-pointer"
+                          >
+                            <Eye className="h-4 w-4" />
+                            <span>Բացել պրոֆիլը</span>
+                          </button>
                         </div>
                       </div>
 
-                      {/* Ստեղծած միջոցառումները */}
-                      {user.events.length > 0 && (
-                        <div className="space-y-2 border-t border-white/10 pt-3.5">
-                          <p className="text-[13px] font-bold uppercase tracking-wider text-[#E8BA6B]">
-                            Ստեղծած միջոցառումներ ({user.events.length})
-                          </p>
-                          <div className="grid gap-2.5 md:grid-cols-2">
-                            {user.events.map((ev) => {
-                              const guestKey = `guest-${ev.id}`;
-                              const manageKey = `manage-${ev.id}`;
-                              const pinKey = `pin-${ev.id}`;
-                              const origin =
-                                typeof window !== "undefined"
-                                  ? window.location.origin
-                                  : "";
-
-                              return (
-                                <div
-                                  key={ev.id}
-                                  className="rounded-2xl border border-[#DBA354]/20 bg-[#0B0D13]/85 p-3.5 space-y-2.5"
-                                >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0">
-                                      <p className="text-[16px] font-bold text-white break-words">
-                                        {ev.title}
-                                      </p>
-                                      <p className="text-[13px] text-slate-400">
-                                        {ev.mode === "invitation"
-                                          ? "Հրավիրատոմս"
-                                          : "Միջոցառում / Սլոթ"}{" "}
-                                        • /e/{ev.slug}
-                                      </p>
-                                    </div>
-                                    <Link
-                                      href={`/e/${ev.slug}`}
-                                      target="_blank"
-                                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
-                                    >
-                                      <ExternalLink className="h-3.5 w-3.5" />
-                                      <span>Բացել</span>
-                                    </Link>
-                                  </div>
-
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleCopyUserValue(
-                                          guestKey,
-                                          `${origin}/e/${ev.slug}`
-                                        )
-                                      }
-                                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
-                                    >
-                                      {copiedUserKey === guestKey ? (
-                                        <Check className="h-3.5 w-3.5 text-[#34D399]" />
-                                      ) : (
-                                        <Copy className="h-3.5 w-3.5 text-[#E8BA6B]" />
-                                      )}
-                                      <span>
-                                        {copiedUserKey === guestKey
-                                          ? "Պատճենված է"
-                                          : "Հյուրերի հղում"}
-                                      </span>
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleCopyUserValue(
-                                          manageKey,
-                                          `${origin}/manage/${ev.manage_token}`
-                                        )
-                                      }
-                                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B] cursor-pointer"
-                                    >
-                                      {copiedUserKey === manageKey ? (
-                                        <Check className="h-3.5 w-3.5 text-[#34D399]" />
-                                      ) : (
-                                        <KeyRound className="h-3.5 w-3.5 text-[#E8BA6B]" />
-                                      )}
-                                      <span>
-                                        {copiedUserKey === manageKey
-                                          ? "Պատճենված է"
-                                          : "Կառավարման հղում"}
-                                      </span>
-                                    </button>
-
-                                    {ev.manage_pin && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleCopyUserValue(
-                                            pinKey,
-                                            ev.manage_pin || ""
-                                          )
-                                        }
-                                        className="inline-flex items-center gap-1 rounded-lg border border-[#DBA354]/40 bg-[#DBA354]/12 px-2.5 py-1.5 text-[13px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20 cursor-pointer"
-                                        title="Պատճենել 4-նիշ PIN կոդը"
-                                      >
-                                        <span>
-                                          {copiedUserKey === pinKey
-                                            ? "PIN պատճենված է"
-                                            : `PIN՝ ${ev.manage_pin}`}
-                                        </span>
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Մասնակցություններ / գրանցումներ */}
-                      {user.participations.length > 0 && (
-                        <div className="space-y-2 border-t border-white/10 pt-3.5">
-                          <p className="text-[13px] font-bold uppercase tracking-wider text-[#34D399]">
-                            Մասնակցություններ ({user.participations.length})
-                          </p>
-                          <div className="grid gap-2.5 md:grid-cols-2">
-                            {user.participations.map((p) => (
-                              <div
-                                key={p.booking_id}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D13]/85 px-3.5 py-2.5 text-[14px]"
-                              >
-                                <div className="min-w-0">
-                                  <p className="font-bold text-white break-words">
-                                    {p.event_title}
-                                  </p>
-                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-400">
-                                    <span className="font-bold text-[#E8BA6B]">
-                                      #{p.order_code}
-                                    </span>
-                                    {p.table_number && (
-                                      <span>
-                                        • {p.table_number}
-                                        {p.seat_number
-                                          ? ` / ${p.seat_number}`
-                                          : ""}
-                                      </span>
-                                    )}
-                                    <span>
-                                      •{" "}
-                                      {p.rsvp_status === "declined"
-                                        ? "Չի կարող գալ"
-                                        : p.pass_status === "used"
-                                        ? "Մուտք է գործել"
-                                        : p.payment_status === "pending"
-                                        ? "Սպասում է վճարման"
-                                        : p.payment_status === "rejected"
-                                        ? "Մերժված"
-                                        : "Հաստատված"}
-                                    </span>
-                                  </div>
-                                </div>
-
-                                {p.rsvp_status === "attending" && (
-                                  <Link
-                                    href={`/p/${p.pass_code}`}
-                                    target="_blank"
-                                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
-                                  >
-                                    <QrCode className="h-3.5 w-3.5 text-[#E8BA6B]" />
-                                    <span>QR</span>
-                                  </Link>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                      {/* Հակիրճ ամփոփում՝ քանի միջոցառում և մասնակցություն ունի */}
+                      <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-[13.5px]">
+                        <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B0D13]/90 px-3 py-1.5 text-slate-300">
+                          <Calendar className="h-4 w-4 text-[#E8BA6B]" />
+                          <span>
+                            Կազմակերպած միջոցառումներ՝{" "}
+                            <strong className="text-white">
+                              {user.events.length}
+                            </strong>
+                          </span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B0D13]/90 px-3 py-1.5 text-slate-300">
+                          <QrCode className="h-4 w-4 text-[#34D399]" />
+                          <span>
+                            Մասնակցություններ՝{" "}
+                            <strong className="text-white">
+                              {user.participations.length}
+                            </strong>
+                          </span>
+                        </span>
+                        <span className="ml-auto hidden sm:inline text-[12.5px] text-slate-400 group-hover:text-[#F3D192]">
+                          Սեղմեք՝ ամբողջական պրոֆիլը բացելու համար →
+                        </span>
+                      </div>
                     </article>
                   );
                 })}

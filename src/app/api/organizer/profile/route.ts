@@ -16,6 +16,8 @@ export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();
     const updated = await updateOrganizerProfile(organizerId, {
+      name: body.name !== undefined ? String(body.name) : undefined,
+      contact: body.contact !== undefined ? String(body.contact) : undefined,
       default_payment_details:
         body.default_payment_details !== undefined
           ? String(body.default_payment_details)
@@ -34,10 +36,9 @@ export async function PATCH(req: NextRequest) {
     }
 
     return NextResponse.json({ organizer: updated });
-  } catch {
-    return NextResponse.json(
-      { error: "Չհաջողվեց պահպանել կարգավորումները։" },
-      { status: 500 }
-    );
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Չհաջողվեց պահպանել կարգավորումները։";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }
