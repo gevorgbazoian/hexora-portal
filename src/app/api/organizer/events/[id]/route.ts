@@ -50,6 +50,12 @@ export async function PATCH(
       body.organizer_telegram !== undefined
         ? String(body.organizer_telegram)
         : undefined,
+    is_public:
+      body.is_public !== undefined ? Boolean(body.is_public) : undefined,
+    cover_image_url:
+      body.cover_image_url !== undefined
+        ? String(body.cover_image_url)
+        : undefined,
   });
   return NextResponse.json({ ok: true });
 }

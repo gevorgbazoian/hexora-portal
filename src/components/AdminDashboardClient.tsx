@@ -2372,7 +2372,10 @@ export function AdminDashboardClient({
 
         {/* ՆԵՐԴԻՐ 4 — ՄՈՒՏՔԻ ՍՏՈՒԳՈՒՄ (QR ՍԿԱՆԵՐ) */}
         {activeTab === "scanner" && (
-          <QrScannerPanel onCheckedIn={refreshAll} />
+          <QrScannerPanel
+            onCheckedIn={refreshAll}
+            bookings={filteredBookings}
+          />
         )}
 
         <div className="pt-10">

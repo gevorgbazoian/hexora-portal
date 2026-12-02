@@ -170,6 +170,88 @@ export async function listHomepageEvents(): Promise<EventWithAvailability[]> {
   );
 }
 
+/**
+ * Գլխավոր էջի «Բոլոր միջոցառումները» ցուցափեղկ — վերադարձնում է ՄԻԱՅՆ Public (is_public = true) միջոցառումները։
+ * Փակ (Private / is_public = false) անձնական հրավերներն ու միջոցառումները ԵՐԲԵՔ չեն ցուցադրվում։
+ */
+export async function listPublicEvents(): Promise<EventWithAvailability[]> {
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    const eventsRes = await pool.query(
+      "select * from public.events where is_public = true order by is_demo asc, event_date asc, created_at desc"
+    );
+    const events = eventsRes.rows.map(mapPgEvent);
+    if (events.length === 0) return [];
+
+    const eventIds = events.map((e) => e.id);
+    const [slotsRes, bookingsRes] = await Promise.all([
+      pool.query("select * from public.slots where event_id = any($1::text[])", [
+        eventIds,
+      ]),
+      pool.query(
+        "select * from public.bookings_passes where event_id = any($1::text[])",
+        [eventIds]
+      ),
+    ]);
+
+    const slots = slotsRes.rows.map(mapPgSlot);
+    const bookings = bookingsRes.rows.map(mapPgBooking);
+
+    return events.map((event) =>
+      computeEventAvailability(
+        event,
+        slots.filter((s) => s.event_id === event.id),
+        bookings.filter((b) => b.event_id === event.id)
+      )
+    );
+  }
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseServerClient()!;
+    const { data: events, error } = await sb
+      .from("events")
+      .select("*")
+      .eq("is_public", true)
+      .order("event_date", { ascending: true });
+
+    if (error || !events || events.length === 0) return [];
+
+    const eventIds = events.map((e) => e.id);
+    const [{ data: slots }, { data: bookings }] = await Promise.all([
+      sb.from("slots").select("*").in("event_id", eventIds),
+      sb.from("bookings_passes").select("*").in("event_id", eventIds),
+    ]);
+
+    return (events as PortalEvent[])
+      .filter((e) => e.is_public)
+      .sort((a, b) => Number(a.is_demo) - Number(b.is_demo))
+      .map((event) =>
+        computeEventAvailability(
+          event,
+          ((slots || []) as EventSlot[]).filter((s) => s.event_id === event.id),
+          ((bookings || []) as BookingPass[]).filter(
+            (b) => b.event_id === event.id
+          )
+        )
+      );
+  }
+
+  const store = readLocalStore();
+  return store.events
+    .filter((e) => e.is_public)
+    .sort((a, b) => {
+      if (a.is_demo !== b.is_demo) return Number(a.is_demo) - Number(b.is_demo);
+      return new Date(a.event_date).getTime() - new Date(b.event_date).getTime();
+    })
+    .map((event) =>
+      computeEventAvailability(
+        event,
+        store.slots.filter((s) => s.event_id === event.id),
+        store.bookings_passes.filter((b) => b.event_id === event.id)
+      )
+    );
+}
+
 export async function getEventBySlug(
   slug: string
 ): Promise<EventWithAvailability | null> {
@@ -328,6 +410,7 @@ export interface CreateEventInput {
   event_date: string;
   location_name: string;
   map_url?: string;
+  cover_image_url?: string;
   is_public?: boolean;
   total_capacity: number;
   tables_count?: number;
@@ -358,8 +441,9 @@ function sanitizeThemePreset(raw?: string): EventThemePreset {
 export async function createEvent(
   input: CreateEventInput
 ): Promise<EventWithAvailability> {
-  // Իրական ստեղծվող բոլոր իրադարձություններն ու հրավիրատոմսերը չեն ցուցադրվում հարթակի գլխավոր էջում (միայն եզակի հղումով)
-  const isPublic = false;
+  // Public / Private ընտրությունը կազմակերպչի կողմից (լռելյայն՝ Փակ / Private)
+  const isPublic = Boolean(input.is_public);
+  const coverImageUrl = (input.cover_image_url || "").trim().slice(0, 600);
   const themePreset = sanitizeThemePreset(input.theme_preset);
   const eventCategory = sanitizeEventCategory(input.event_category, input.mode);
   const dressCode = (input.dress_code || "").trim().slice(0, 140);
@@ -405,13 +489,13 @@ export async function createEvent(
       `insert into public.events (
         id, owner_id, organizer_id, manage_token, manage_pin, slug, mode,
         event_category, dress_code, age_restriction, theme_preset,
-        title, description, event_date, location_name, map_url,
+        title, description, event_date, location_name, map_url, cover_image_url,
         is_public, is_demo, total_capacity, tables_count, table_names,
         table_capacity, allow_multi_guest,
         price_amd, service_fee_amd, payment_details, organizer_telegram,
         schedule_items, created_at
       ) values (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22,$23,$24,$25,$26,$27,$28::jsonb,$29
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23,$24,$25,$26,$27,$28,$29::jsonb,$30
       ) returning *`,
       [
         id,
@@ -430,6 +514,7 @@ export async function createEvent(
         new Date(input.event_date).toISOString(),
         input.location_name.trim(),
         (input.map_url || "").trim(),
+        coverImageUrl,
         isPublic,
         false,
         effectiveCapacity,
@@ -481,6 +566,7 @@ export async function createEvent(
         event_date: new Date(input.event_date).toISOString(),
         location_name: input.location_name.trim(),
         map_url: (input.map_url || "").trim(),
+        cover_image_url: coverImageUrl,
         is_public: isPublic,
         is_demo: false,
         total_capacity: effectiveCapacity,
@@ -537,6 +623,7 @@ export async function createEvent(
     event_date: new Date(input.event_date).toISOString(),
     location_name: input.location_name.trim(),
     map_url: (input.map_url || "").trim(),
+    cover_image_url: coverImageUrl,
     is_public: isPublic,
     is_demo: false,
     total_capacity: effectiveCapacity,
@@ -2608,6 +2695,8 @@ export async function updateEventSettings(
     theme_preset?: EventThemePreset;
     payment_details?: string;
     organizer_telegram?: string;
+    is_public?: boolean;
+    cover_image_url?: string;
   }
 ): Promise<boolean> {
   const cleanUpdates: Partial<PortalEvent> = {};
@@ -2640,6 +2729,12 @@ export async function updateEventSettings(
   }
   if (updates.organizer_telegram !== undefined) {
     cleanUpdates.organizer_telegram = updates.organizer_telegram.trim();
+  }
+  if (updates.is_public !== undefined) {
+    cleanUpdates.is_public = Boolean(updates.is_public);
+  }
+  if (updates.cover_image_url !== undefined) {
+    cleanUpdates.cover_image_url = updates.cover_image_url.trim().slice(0, 600);
   }
 
   const removeTableName = updates.remove_table_name?.trim() || "";
@@ -2687,6 +2782,14 @@ export async function updateEventSettings(
     if (cleanUpdates.organizer_telegram !== undefined) {
       sets.push(`organizer_telegram = $${i++}`);
       values.push(cleanUpdates.organizer_telegram);
+    }
+    if (cleanUpdates.is_public !== undefined) {
+      sets.push(`is_public = $${i++}`);
+      values.push(cleanUpdates.is_public);
+    }
+    if (cleanUpdates.cover_image_url !== undefined) {
+      sets.push(`cover_image_url = $${i++}`);
+      values.push(cleanUpdates.cover_image_url);
     }
     if (sets.length === 0) return true;
     values.push(eventId);

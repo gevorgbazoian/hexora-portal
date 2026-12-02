@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Camera,
@@ -8,13 +8,18 @@ import {
   CheckCircle2,
   Clock,
   Keyboard,
+  Phone,
   RefreshCw,
   ScanLine,
+  Search,
+  UserCheck,
   Volume2,
   VolumeX,
+  X,
   XCircle,
 } from "lucide-react";
 import { CheckInResult } from "@/lib/db/repository";
+import { AdminBookingView } from "@/types/portal";
 import { formatArmenianTime } from "@/lib/format";
 
 function formatOrdinalHy(raw: string): string {
@@ -124,11 +129,13 @@ export function QrScannerPanel({
   eventId,
   eventTitle,
   manageToken,
+  bookings = [],
 }: {
   onCheckedIn?: () => void;
   eventId?: string;
   eventTitle?: string;
   manageToken?: string;
+  bookings?: AdminBookingView[];
 }) {
   const scannerContainerId = "hexora-qr-reader";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -140,9 +147,42 @@ export function QrScannerPanel({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [manualCode, setManualCode] = useState("");
+  const [guestLookupQuery, setGuestLookupQuery] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState<CheckInResult | null>(null);
   const [recentScans, setRecentScans] = useState<CheckInResult[]>([]);
+
+  // Մուտքի մոտ հյուրի արագ որոնում անունով, հեռախոսահամարով կամ պատվերի կոդով
+  const matchedGuests = useMemo(() => {
+    const raw = guestLookupQuery.trim().toLowerCase();
+    if (!raw || bookings.length === 0) return [];
+    const digits = raw.replace(/\D/g, "");
+    const strippedArmeniaDigits = digits.startsWith("0")
+      ? digits.slice(1)
+      : digits.startsWith("374")
+      ? digits.slice(3)
+      : digits;
+    const tokens = raw.split(/\s+/).filter(Boolean);
+
+    return bookings
+      .filter((b) => b.rsvp_status === "attending" && b.payment_status !== "rejected")
+      .filter((b) => {
+        const hay = `${b.guest_name} ${b.guest_contact || ""} ${b.order_code} ${b.table_number || ""}`.toLowerCase();
+        if (hay.includes(raw)) return true;
+        if (digits.length >= 3) {
+          const contactDigits = (b.guest_contact || "").replace(/\D/g, "");
+          if (
+            contactDigits.includes(digits) ||
+            (strippedArmeniaDigits.length >= 3 &&
+              contactDigits.includes(strippedArmeniaDigits))
+          ) {
+            return true;
+          }
+        }
+        return tokens.every((t) => hay.includes(t));
+      })
+      .slice(0, 12);
+  }, [bookings, guestLookupQuery]);
 
   const stopCamera = useCallback(async () => {
     try {
@@ -566,6 +606,118 @@ export function QrScannerPanel({
           </div>
         )}
       </div>
+
+      {/* Հյուրի արագ որոնում անունով կամ հեռախոսահամարով (եթե QR-ը ձեռքի տակ չէ) */}
+      {bookings.length > 0 && (
+        <div className="rounded-3xl border border-[#DBA354]/28 bg-[#121622] p-5 sm:p-7 space-y-4">
+          <div>
+            <h3 className="flex items-center gap-2 text-[20px] font-bold text-white">
+              <Search className="h-5 w-5 text-[#E8BA6B]" />
+              <span>Արագ որոնում անունով կամ հեռախոսահամարով</span>
+            </h3>
+            <p className="mt-1 text-[14.5px] text-slate-400">
+              Եթե հյուրը չունի QR կոդը իր հետ, գրեք նրա անունը կամ հեռախոսահամարը
+              և 1 սեղմումով նշեք մուտքը։
+            </p>
+          </div>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#DBA354]" />
+            <input
+              type="text"
+              value={guestLookupQuery}
+              onChange={(e) => setGuestLookupQuery(e.target.value)}
+              placeholder="Գրեք հյուրի անունը կամ հեռախոսահամարը (օր․՝ Արամ կամ 99 12 34)..."
+              className="min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] pl-11 pr-10 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+            />
+            {guestLookupQuery && (
+              <button
+                type="button"
+                onClick={() => setGuestLookupQuery("")}
+                className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
+                aria-label="Մաքրել որոնումը"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {guestLookupQuery.trim().length > 0 && (
+            <div className="space-y-2.5">
+              {matchedGuests.length === 0 ? (
+                <p className="rounded-2xl border border-white/10 bg-[#0B0D13]/80 px-4 py-3 text-[15px] text-slate-400">
+                  Այս տվյալներով հաստատված հյուր չի գտնվել։
+                </p>
+              ) : (
+                matchedGuests.map((bk) => {
+                  const alreadyIn = bk.pass_status === "used";
+                  const isPending = bk.payment_status === "pending";
+                  return (
+                    <div
+                      key={bk.id}
+                      className="flex flex-col gap-3 rounded-2xl border border-white/12 bg-[#0B0D13]/90 p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-[18px] font-bold text-white break-words">
+                            {bk.guest_name}
+                          </p>
+                          <span className="rounded-lg bg-white/10 px-2 py-0.5 text-[13px] font-bold text-[#E8BA6B]">
+                            #{bk.order_code}
+                          </span>
+                          {bk.table_number && (
+                            <span className="rounded-lg border border-[#DBA354]/35 bg-[#DBA354]/14 px-2.5 py-0.5 text-[13px] font-bold text-[#F3D192]">
+                              {bk.table_number}
+                              {bk.seat_number ? ` • Աթոռ № ${bk.seat_number}` : ""}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-[14px] text-slate-400">
+                          {bk.guest_contact && (
+                            <span className="inline-flex items-center gap-1">
+                              <Phone className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                              {bk.guest_contact}
+                            </span>
+                          )}
+                          {alreadyIn && bk.checked_in_at && (
+                            <span className="text-[#FCA5A5]">
+                              Մուտք է գործել՝ {formatArmenianTime(bk.checked_in_at)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        {alreadyIn ? (
+                          <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/15 px-4 text-[14px] font-bold text-[#FCA5A5]">
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>Արդեն ներկա է</span>
+                          </span>
+                        ) : isPending ? (
+                          <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-4 text-[14px] font-bold text-[#FCD34D]">
+                            <Clock className="h-4 w-4" />
+                            <span>Վճարումը սպասման մեջ է</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={verifying}
+                            onClick={() => verifyCode(bk.pass_code)}
+                            className="btn-brand inline-flex !min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 px-5 text-[15px] cursor-pointer"
+                          >
+                            <UserCheck className="h-4.5 w-4.5" />
+                            <span>Նշել մուտքը</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Կոդով ձեռքով ստուգում */}
       <div className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-7">

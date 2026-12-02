@@ -1043,6 +1043,18 @@ export function EventClientView({
             </button>
           </div>
 
+          {/* Միջոցառման նկար (եթե վերբեռնված է) */}
+          {event.cover_image_url?.trim() && (
+            <div className="mt-5 overflow-hidden rounded-2xl border border-[#DBA354]/30 bg-[#0B0D14]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={event.cover_image_url}
+                alt={event.title}
+                className="max-h-[340px] w-full object-cover"
+              />
+            </div>
+          )}
+
           {/* Օր, ժամ և վայր */}
           <div
             className={`mt-5 grid gap-5 rounded-2xl p-5 sm:grid-cols-2 sm:p-6 ${theme.innerBox}`}
@@ -1394,12 +1406,58 @@ export function EventClientView({
                   Պլանավորո՞ւմ եք Ձեր միջոցառումը կամ տոնը
                 </p>
                 <Link
-                  href="/organizer?create=invitation"
+                  href="/profile?create=invitation"
                   className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[#DBA354]/50 bg-[#DBA354]/14 px-5 text-[15.5px] font-bold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/22"
                 >
                   <span>Ստեղծիր քո միջոցառումը Hexora-ով</span>
                   <ArrowRight className="h-4.5 w-4.5" />
                 </Link>
+              </div>
+            </div>
+          ) : event.remaining_count <= 0 ? (
+            <div className="mt-7 space-y-5">
+              {savedPass && registeringNewGuest && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DBA354]/35 bg-[#DBA354]/[0.08] px-4 py-3">
+                  <span className="text-[14.5px] font-semibold text-[#F3D192]">
+                    Ձեր անձնական անցագիրը պահպանված է այս սարքում
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRegisteringNewGuest(false)}
+                    className="text-[14.5px] font-bold text-[#ECC074] underline underline-offset-4 cursor-pointer"
+                  >
+                    Տեսնել իմ QR անցագիրը
+                  </button>
+                </div>
+              )}
+
+              <div className="rounded-3xl border-2 border-[#EF4444]/40 bg-[#EF4444]/10 p-6 sm:p-8 text-center space-y-3">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#EF4444]/45 bg-[#EF4444]/15 text-[#FCA5A5]">
+                  <XCircle className="h-7 w-7" />
+                </div>
+                <h2 className="font-serif-armenian text-[24px] font-bold text-[#FAF6EE]">
+                  Տեղերը սպառված են • Գրանցումը փակ է
+                </h2>
+                <p className="mx-auto max-w-md text-[15.5px] leading-relaxed text-[#D8DCE6]">
+                  Այս միջոցառման բոլոր տեղերն արդեն զբաղված են, և նոր գրանցումն
+                  ավտոմատ փակվել է։ Եթե արդեն գրանցվել եք, կարող եք բացել Ձեր
+                  QR անցագիրը «Իմ պրոֆիլը» բաժնից։
+                </p>
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                  <Link
+                    href="/profile"
+                    className="btn-secondary-dark inline-flex !min-h-[46px] items-center gap-2 px-5 !text-[15px]"
+                  >
+                    <span>Իմ պրոֆիլը և անցագրերը</span>
+                  </Link>
+                  <Link
+                    href="/#all-events"
+                    className="btn-brand inline-flex !min-h-[46px] items-center gap-2 px-5 text-[15px]"
+                  >
+                    <span>Տեսնել այլ միջոցառումներ</span>
+                    <ArrowRight className="h-4.5 w-4.5" />
+                  </Link>
+                </div>
               </div>
             </div>
           ) : (

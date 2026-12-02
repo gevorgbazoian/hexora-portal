@@ -1,8 +1,5 @@
 import Link from "next/link";
 import {
-  ArrowRight,
-  Calendar,
-  MapPin,
   QrCode,
   Share2,
   ShieldCheck,
@@ -13,26 +10,25 @@ import {
 } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
 import { HeroInteractiveCard } from "@/components/HeroInteractiveCard";
+import { PublicEventsShowcase } from "@/components/PublicEventsShowcase";
 import { SiteFooter } from "@/components/SiteFooter";
-import { listHomepageEvents } from "@/lib/db/repository";
+import { listHomepageEvents, listPublicEvents } from "@/lib/db/repository";
 import { getCurrentOrganizerIdServer } from "@/lib/organizer-auth";
-import {
-  formatAmd,
-  formatArmenianDate,
-  formatArmenianTime,
-} from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [visibleEvents, currentOrganizerId] = await Promise.all([
+  const [demoEvents, publicEvents, currentOrganizerId] = await Promise.all([
     listHomepageEvents(),
+    listPublicEvents(),
     getCurrentOrganizerIdServer(),
   ]);
   const isLoggedIn = Boolean(currentOrganizerId);
 
-  const sampleInvitation = visibleEvents.find((e) => e.mode === "invitation");
-  const sampleTicket = visibleEvents.find((e) => e.mode === "ticket_slot");
+  const sampleInvitation = demoEvents.find((e) => e.mode === "invitation");
+  const sampleTicket =
+    publicEvents.find((e) => e.mode === "ticket_slot") ||
+    demoEvents.find((e) => e.mode === "ticket_slot");
 
   return (
     <div className="relative min-h-screen bg-[#08090D] text-[#F5F2EB]">
@@ -52,10 +48,10 @@ export default async function HomePage() {
           <BrandMark />
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <a
-              href="#try-now"
+              href="#all-events"
               className="hidden md:inline-flex min-h-[46px] items-center rounded-xl px-4 text-[16px] font-medium text-[#C3C9D6] transition-colors duration-200 hover:bg-white/[0.04] hover:text-[#F5F2EB]"
             >
-              Օրինակներ
+              Միջոցառումներ
             </a>
             <Link
               href="/profile"
@@ -159,135 +155,28 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* «Փորձիր հենց հիմա» բաժին */}
+        {/* «Բոլոր միջոցառումները» — Հանրային (Public) միջոցառումների ցուցափեղկ և ֆիլտրեր */}
         <section
-          id="try-now"
+          id="all-events"
           className="border-b border-white/[0.07] py-16 sm:py-22"
         >
-          <div className="mx-auto max-w-6xl px-5 sm:px-6">
-            <div className="mb-11 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="mb-9 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-[14px] font-semibold uppercase tracking-[0.14em] text-[#E6B768]">
-                  Ցուցադրական օրինակներ
+                  Հանրային միջոցառումներ
                 </p>
                 <h2 className="font-serif-armenian mt-2 text-[30px] font-bold text-[#FAF6EE] sm:text-[38px]">
-                  Փորձիր հենց հիմա
+                  Բոլոր միջոցառումները
                 </h2>
               </div>
-              <p className="max-w-md text-[16.5px] leading-relaxed text-[#A9B0C0]">
-                Բացեք պատրաստի ցուցադրական օրինակները՝ տեսնելու համար, թե ինչպես
-                են աշխատում հրավիրատոմսերն ու ամրագրումները։ Իրական անձնական
-                տոներն ու կազմակերպիչների միջոցառումներն այստեղ երբեք չեն
-                ցուցադրվում։
+              <p className="max-w-md text-[16px] leading-relaxed text-[#A9B0C0]">
+                Այստեղ ցուցադրվում են միայն հանրային (Public) միջոցառումները։
+                Փակ անձնական հրավերները հասանելի են միայն իրենց հղումով։
               </p>
             </div>
 
-            {visibleEvents.length === 0 ? (
-              <div className="obsidian-glass rounded-3xl p-10 text-center">
-                <p className="text-[19px] text-[#B8BECB]">
-                  Ստեղծեք Ձեր առաջին հրավիրատոմսը կամ միջոցառումը Ձեր անձնական
-                  կաբինետից։
-                </p>
-                <Link
-                  href="/profile"
-                  className="btn-brand mt-6 inline-flex items-center px-7"
-                >
-                  Անցնել իմ պրոֆիլ
-                </Link>
-              </div>
-            ) : (
-              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {visibleEvents.map((event) => {
-                  const isInvitation = event.mode === "invitation";
-                  return (
-                    <article
-                      key={event.id}
-                      className="obsidian-glass group relative overflow-hidden flex flex-col justify-between rounded-[26px] p-6 sm:p-7 transition-all duration-300 hover:-translate-y-1 hover:border-[#E8BA6B]/45"
-                    >
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#E8BA6B]/60 to-transparent opacity-70 transition-opacity duration-300 group-hover:opacity-100"
-                      />
-                      <div className="space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DBA354]/35 bg-[#DBA354]/10 px-3.5 py-1 text-[13.5px] font-semibold text-[#F1CD8B]">
-                            {isInvitation ? (
-                              <>
-                                <Sparkles className="h-4 w-4" />
-                                <span>Հրավիրատոմս</span>
-                              </>
-                            ) : (
-                              <>
-                                <Ticket className="h-4 w-4" />
-                                <span>Միջոցառում</span>
-                              </>
-                            )}
-                          </span>
-
-                          {!isInvitation && (
-                            <span className="rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-1 text-[13.5px] font-semibold text-[#5EEAD4]">
-                              Մնացել է {event.remaining_count} տեղ
-                            </span>
-                          )}
-                        </div>
-
-                        <div>
-                          <h3 className="font-serif-armenian text-[23px] font-bold leading-snug text-[#FAF6EE]">
-                            {event.title}
-                          </h3>
-                          <p className="mt-2 line-clamp-2 text-[16px] leading-relaxed text-[#A9B0C0]">
-                            {event.description}
-                          </p>
-                        </div>
-
-                        <div className="space-y-2.5 rounded-2xl border border-white/[0.07] bg-[#090B11]/80 p-4 text-[15.5px] text-[#D4D8E2]">
-                          <p className="flex items-center gap-2.5">
-                            <Calendar className="h-4.5 w-4.5 shrink-0 text-[#DBA354]" />
-                            <span>
-                              {formatArmenianDate(event.event_date)} •{" "}
-                              <strong className="text-[#FAF6EE]">
-                                {formatArmenianTime(event.event_date)}
-                              </strong>
-                            </span>
-                          </p>
-                          <p className="flex items-center gap-2.5">
-                            <MapPin className="h-4.5 w-4.5 shrink-0 text-[#DBA354]" />
-                            <span className="line-clamp-1">
-                              {event.location_name}
-                            </span>
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="mt-6 space-y-3.5">
-                        {!isInvitation && (
-                          <div className="flex items-center justify-between px-1">
-                            <span className="text-[15.5px] text-[#98A0B3]">
-                              Մասնակցություն
-                            </span>
-                            <span className="text-[23px] font-extrabold text-[#ECC074]">
-                              {formatAmd(event.price_amd)}
-                            </span>
-                          </div>
-                        )}
-
-                        <Link
-                          href={`/e/${event.slug}`}
-                          className="btn-brand flex w-full items-center justify-center gap-2 px-5"
-                        >
-                          <span>
-                            {isInvitation
-                              ? "Բացել հրավիրատոմսը"
-                              : "Դիտել և ամրագրել"}
-                          </span>
-                          <ArrowRight className="h-5 w-5 transition-transform duration-200 group-hover:translate-x-0.5" />
-                        </Link>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+            <PublicEventsShowcase events={publicEvents} />
           </div>
         </section>
 

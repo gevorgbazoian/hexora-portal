@@ -50,7 +50,9 @@ export async function PATCH(
       body.allow_multi_guest !== undefined ||
       body.theme_preset !== undefined ||
       body.payment_details !== undefined ||
-      body.organizer_telegram !== undefined)
+      body.organizer_telegram !== undefined ||
+      body.is_public !== undefined ||
+      body.cover_image_url !== undefined)
   ) {
     await updateEventSettings(workspace.event.id, {
       tables_count:
@@ -78,6 +80,12 @@ export async function PATCH(
       organizer_telegram:
         body.organizer_telegram !== undefined
           ? String(body.organizer_telegram)
+          : undefined,
+      is_public:
+        body.is_public !== undefined ? Boolean(body.is_public) : undefined,
+      cover_image_url:
+        body.cover_image_url !== undefined
+          ? String(body.cover_image_url)
           : undefined,
     });
     return NextResponse.json({ ok: true });

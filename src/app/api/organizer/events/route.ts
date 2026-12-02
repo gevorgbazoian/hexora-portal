@@ -48,7 +48,11 @@ export async function POST(req: NextRequest) {
       event_date: body.event_date,
       location_name: body.location_name,
       map_url: body.map_url || "",
-      is_public: false,
+      cover_image_url:
+        typeof body.cover_image_url === "string"
+          ? body.cover_image_url.trim()
+          : "",
+      is_public: Boolean(body.is_public),
       total_capacity: Number(body.total_capacity) || 80,
       tables_count:
         body.tables_count !== undefined ? Number(body.tables_count) : undefined,

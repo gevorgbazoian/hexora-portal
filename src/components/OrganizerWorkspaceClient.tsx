@@ -277,6 +277,8 @@ export function OrganizerWorkspaceClient({
     remove_table_name?: string;
     table_capacity?: number;
     allow_multi_guest?: boolean;
+    is_public?: boolean;
+    cover_image_url?: string;
   }) {
     if (!activeEvent) return;
     if (workspaceMode === "manage_token" && manageToken) {
@@ -486,6 +488,39 @@ export function OrganizerWorkspaceClient({
   const [tableCapacityInput, setTableCapacityInput] = useState("10");
   const [totalCapacityInput, setTotalCapacityInput] = useState("100");
   const [allowMultiGuest, setAllowMultiGuest] = useState<boolean>(true);
+  const [isPublicDraft, setIsPublicDraft] = useState<boolean>(false);
+  const [coverImageUrlDraft, setCoverImageUrlDraft] = useState<string>("");
+  const [uploadingCover, setUploadingCover] = useState<boolean>(false);
+  const [coverUploadError, setCoverUploadError] = useState<string | null>(null);
+  const [togglingPublic, setTogglingPublic] = useState<boolean>(false);
+
+  async function handleCoverFileUpload(file: File | null) {
+    if (!file) return;
+    setCoverUploadError(null);
+    if (file.size > 5 * 1024 * 1024) {
+      setCoverUploadError("Նկարի չափը չպետք է գերազանցի 5 ՄԲ-ը։");
+      return;
+    }
+    setUploadingCover(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/events/cover", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setCoverUploadError(data.error || "Չհաջողվեց վերբեռնել նկարը։");
+        return;
+      }
+      setCoverImageUrlDraft(String(data.url));
+    } catch {
+      setCoverUploadError("Կապի խնդիր։ Փորձեք կրկին։");
+    } finally {
+      setUploadingCover(false);
+    }
+  }
   const [priceAmdInput, setPriceAmdInput] = useState("");
   const [serviceFeeAmdInput, setServiceFeeAmdInput] = useState("");
   const [createFieldErrors, setCreateFieldErrors] = useState<
@@ -1418,7 +1453,8 @@ export function OrganizerWorkspaceClient({
           event_date: new Date(eventDate).toISOString(),
           location_name: locationName.trim(),
           map_url: mapUrl.trim(),
-          is_public: false,
+          cover_image_url: coverImageUrlDraft.trim(),
+          is_public: isPublicDraft,
           total_capacity: parsedTotalCap,
           tables_count: parsedTablesCount,
           table_names: Array.from(
@@ -1447,6 +1483,9 @@ export function OrganizerWorkspaceClient({
       setDescription("");
       setLocationName("");
       setMapUrl("");
+      setCoverImageUrlDraft("");
+      setCoverUploadError(null);
+      setIsPublicDraft(false);
       setDressCode("");
       setPaymentDetails("");
       setPriceAmdInput("");
@@ -2791,11 +2830,46 @@ export function OrganizerWorkspaceClient({
                   : "Ստեղծեք Ձեր առաջին հրավերը"}
               </h2>
               {activeEvent && (
-                <p className="mt-1 text-[15.5px] text-[#B8BECB]">
-                  {formatArmenianDate(activeEvent.event_date)} •{" "}
-                  {formatArmenianTime(activeEvent.event_date)} •{" "}
-                  {activeEvent.location_name}
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[15.5px] text-[#B8BECB]">
+                  <span>
+                    {formatArmenianDate(activeEvent.event_date)} •{" "}
+                    {formatArmenianTime(activeEvent.event_date)} •{" "}
+                    {activeEvent.location_name}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={togglingPublic}
+                    onClick={async () => {
+                      if (!activeEvent) return;
+                      setTogglingPublic(true);
+                      try {
+                        await persistEventSettings({
+                          is_public: !activeEvent.is_public,
+                        });
+                      } finally {
+                        setTogglingPublic(false);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                      activeEvent.is_public
+                        ? "border-[#10B981]/45 bg-[#10B981]/14 text-[#6EE7B7] hover:bg-[#10B981]/22"
+                        : "border-white/15 bg-white/[0.06] text-slate-300 hover:border-[#DBA354]/55 hover:text-[#F3D192]"
+                    }`}
+                    title="Սեղմեք՝ Հանրային (Public) և Փակ (Private) ռեժիմները փոխելու համար"
+                  >
+                    {activeEvent.is_public ? (
+                      <>
+                        <Globe className="h-3.5 w-3.5" />
+                        <span>Հանրային (Public • Գլխավոր էջում)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>Փակ (Private • Միայն հղումով)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               )}
             </div>
 
@@ -4125,6 +4199,7 @@ export function OrganizerWorkspaceClient({
             eventId={activeEvent.id}
             eventTitle={activeEvent.title}
             manageToken={manageToken}
+            bookings={activeBookings}
             onCheckedIn={refreshWorkspace}
           />
         )}
@@ -4584,6 +4659,106 @@ export function OrganizerWorkspaceClient({
                               Հյուրը կարող է գրանցել նաև իր ընտանիքը կամ ընկերներին
                             </p>
                           </button>
+                        </div>
+                      </div>
+
+                      {/* Հասանելիություն՝ Private (Փակ) vs Public (Հանրային գլխավոր էջում) + Նկար */}
+                      <div className="sm:col-span-2 space-y-3 rounded-2xl border border-[#DBA354]/25 bg-[#0B0D14]/80 p-4">
+                        <label className="block text-[15px] font-bold text-[#FAF6EE]">
+                          Հասանելիություն (Public / Private)
+                        </label>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            onClick={() => setIsPublicDraft(false)}
+                            className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
+                              !isPublicDraft
+                                ? "border-[#F0C87C] bg-[#DBA354]/18 text-[#FAF6EE]"
+                                : "border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/50"
+                            }`}
+                          >
+                            <p className="flex items-center gap-1.5 text-[15.5px] font-bold">
+                              <Lock className="h-4 w-4 text-[#E8BA6B]" />
+                              <span>Փակ (Private)</span>
+                            </p>
+                            <p className="mt-0.5 text-[13px] text-[#B8BECB]">
+                              Միայն Ձեր ուղարկած հղումով (չի երևում գլխավոր էջում)
+                            </p>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setIsPublicDraft(true)}
+                            className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
+                              isPublicDraft
+                                ? "border-[#10B981] bg-[#10B981]/16 text-[#FAF6EE]"
+                                : "border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/50"
+                            }`}
+                          >
+                            <p className="flex items-center gap-1.5 text-[15.5px] font-bold">
+                              <Globe className="h-4 w-4 text-[#34D399]" />
+                              <span>Հանրային (Public)</span>
+                            </p>
+                            <p className="mt-0.5 text-[13px] text-[#B8BECB]">
+                              Ցուցադրվում է գլխավոր էջի «Բոլոր միջոցառումները» բաժնում
+                            </p>
+                          </button>
+                        </div>
+
+                        {/* Միջոցառման նկար (Cover photo, ըստ ցանկության) */}
+                        <div className="pt-1 space-y-2 border-t border-white/[0.08]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[14px] font-semibold text-[#D8DCE6]">
+                              Միջոցառման նկար / շապիկ (ըստ ցանկության, մինչև 5 ՄԲ)
+                            </span>
+                            {coverImageUrlDraft && (
+                              <button
+                                type="button"
+                                onClick={() => setCoverImageUrlDraft("")}
+                                className="text-[13px] font-semibold text-[#FCA5A5] hover:underline cursor-pointer"
+                              >
+                                Հեռացնել նկարը
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3">
+                            <label className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#DBA354]/45 bg-[#121622] px-4 text-[14px] font-bold text-[#F3D192] transition hover:bg-[#DBA354]/15 cursor-pointer">
+                              <FileImage className="h-4 w-4" />
+                              <span>
+                                {uploadingCover
+                                  ? "Վերբեռնվում է..."
+                                  : coverImageUrlDraft
+                                  ? "Փոխել նկարը"
+                                  : "Ընտրել նկար"}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                disabled={uploadingCover}
+                                onChange={(e) =>
+                                  handleCoverFileUpload(
+                                    e.target.files?.[0] || null
+                                  )
+                                }
+                                className="hidden"
+                              />
+                            </label>
+                            {coverImageUrlDraft && (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={coverImageUrlDraft}
+                                alt="Նախադիտում"
+                                className="h-14 w-24 rounded-xl border border-[#DBA354]/40 object-cover"
+                              />
+                            )}
+                          </div>
+
+                          {coverUploadError && (
+                            <p className="text-[13.5px] font-semibold text-[#FCA5A5]">
+                              {coverUploadError}
+                            </p>
+                          )}
                         </div>
                       </div>
 

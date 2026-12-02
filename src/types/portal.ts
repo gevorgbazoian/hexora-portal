@@ -66,6 +66,7 @@ export interface PortalEvent {
   event_date: string; // ISO string
   location_name: string;
   map_url: string;
+  cover_image_url?: string;
   is_public: boolean;
   is_demo: boolean;
   total_capacity: number;
