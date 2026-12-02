@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Edit3,
   ExternalLink,
   Eye,
   FileImage,
@@ -22,6 +23,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  Save,
   ScanLine,
   Search,
   ShieldCheck,
@@ -106,6 +108,20 @@ export function AdminDashboardClient({
   const [selectedUserProfileId, setSelectedUserProfileId] = useState<
     string | null
   >(null);
+  const [editingUserTarget, setEditingUserTarget] =
+    useState<AdminUserRecord | null>(null);
+  const [editUserName, setEditUserName] = useState("");
+  const [editUserContact, setEditUserContact] = useState("");
+  const [editUserTelegram, setEditUserTelegram] = useState("");
+  const [editUserNewPin, setEditUserNewPin] = useState("");
+  const [savingUserEdit, setSavingUserEdit] = useState(false);
+  const [editUserError, setEditUserError] = useState<string | null>(null);
+  const [deleteUserTarget, setDeleteUserTarget] =
+    useState<AdminUserRecord | null>(null);
+  const [deleteUserWithEvents, setDeleteUserWithEvents] = useState(true);
+  const [deletingUser, setDeletingUser] = useState(false);
+  const [deleteUserError, setDeleteUserError] = useState<string | null>(null);
+  const [userActionNotice, setUserActionNotice] = useState<string | null>(null);
   const [selectedEventFilter, setSelectedEventFilter] = useState<string>("all");
   const [refreshing, setRefreshing] = useState(false);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
@@ -505,13 +521,139 @@ export function AdminDashboardClient({
   );
 
   useEffect(() => {
-    if (!selectedUserProfileId) return;
+    if (!selectedUserProfileId && !editingUserTarget && !deleteUserTarget) {
+      return;
+    }
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setSelectedUserProfileId(null);
+      if (e.key === "Escape") {
+        if (deleteUserTarget && !deletingUser) setDeleteUserTarget(null);
+        else if (editingUserTarget && !savingUserEdit) setEditingUserTarget(null);
+        else if (selectedUserProfileId) setSelectedUserProfileId(null);
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedUserProfileId]);
+  }, [
+    selectedUserProfileId,
+    editingUserTarget,
+    deleteUserTarget,
+    deletingUser,
+    savingUserEdit,
+  ]);
+
+  function openEditUserModal(user: AdminUserRecord) {
+    setEditingUserTarget(user);
+    setEditUserName(user.name || "");
+    setEditUserContact(user.phone || user.email || user.contact || "");
+    setEditUserTelegram(user.telegram_target || "");
+    setEditUserNewPin("");
+    setEditUserError(null);
+    setUserActionNotice(null);
+  }
+
+  async function handleSubmitEditUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUserTarget) return;
+    setEditUserError(null);
+
+    const trimmedName = editUserName.trim();
+    if (trimmedName.length < 2) {
+      setEditUserError("Խնդրում ենք գրել առնվազն 2 նիշից բաղկացած անուն։");
+      return;
+    }
+
+    const trimmedPin = editUserNewPin.trim();
+    if (trimmedPin && !/^\d{4}$/.test(trimmedPin)) {
+      setEditUserError("Նոր PIN կոդը պետք է կազմված լինի ճիշտ 4 թվանշանից։");
+      return;
+    }
+
+    setSavingUserEdit(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: editingUserTarget.id,
+          role: editingUserTarget.role,
+          bookingIds: editingUserTarget.participations.map((p) => p.booking_id),
+          name: trimmedName,
+          contact: editUserContact.trim(),
+          telegram_target: editUserTelegram.trim(),
+          new_pin:
+            editingUserTarget.role === "organizer" && trimmedPin
+              ? trimmedPin
+              : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (!res.ok) {
+        setEditUserError(data.error || "Չհաջողվեց պահպանել փոփոխությունները։");
+        return;
+      }
+
+      setEditingUserTarget(null);
+      setUserActionNotice(
+        `«${trimmedName}» օգտատիրոջ տվյալները հաջողությամբ թարմացվեցին նաև պրոֆիլում, հյուրերի ցանկում և QR անցագրերում։`
+      );
+      await refreshAll();
+    } catch {
+      setEditUserError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+    } finally {
+      setSavingUserEdit(false);
+    }
+  }
+
+  function openDeleteUserModal(user: AdminUserRecord) {
+    setDeleteUserTarget(user);
+    setDeleteUserWithEvents(user.events.length > 0);
+    setDeleteUserError(null);
+    setUserActionNotice(null);
+  }
+
+  async function handleConfirmDeleteUser() {
+    if (!deleteUserTarget || deletingUser) return;
+    setDeleteUserError(null);
+    setDeletingUser(true);
+    try {
+      const deletedName = deleteUserTarget.name;
+      const res = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: deleteUserTarget.id,
+          role: deleteUserTarget.role,
+          bookingIds: deleteUserTarget.participations.map((p) => p.booking_id),
+          deleteEvents:
+            deleteUserTarget.role === "organizer" && deleteUserWithEvents,
+        }),
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (!res.ok) {
+        setDeleteUserError(data.error || "Չհաջողվեց ջնջել օգտատիրոջը։");
+        return;
+      }
+
+      if (selectedUserProfileId === deleteUserTarget.id) {
+        setSelectedUserProfileId(null);
+      }
+      setDeleteUserTarget(null);
+      setUserActionNotice(`«${deletedName}» օգտատերը հաջողությամբ հեռացվեց։`);
+      await refreshAll();
+    } catch {
+      setDeleteUserError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+    } finally {
+      setDeletingUser(false);
+    }
+  }
 
   async function handleCopyUserValue(key: string, text: string) {
     try {
@@ -667,6 +809,206 @@ export function AdminDashboardClient({
 
   return (
     <div className="min-h-screen bg-[#08090D] text-[#F5F2EB] pb-16">
+      {/* Օգտատիրոջ խմբագրման պատուհան (Edit User) */}
+      {editingUserTarget && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-3 sm:p-5 backdrop-blur-sm"
+          onClick={() => !savingUserEdit && setEditingUserTarget(null)}
+        >
+          <form
+            onSubmit={handleSubmitEditUser}
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[#DBA354]/45 bg-[#121622] p-5 sm:p-7 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
+                  Խմբագրել օգտատիրոջը
+                </h3>
+                <p className="mt-1 text-[13.5px] text-slate-400">
+                  Փոփոխությունը անմիջապես կթարմացվի պրոֆիլում, հյուրերի ցանկում
+                  և QR անցագրերում։
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingUserEdit}
+                onClick={() => setEditingUserTarget(null)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                aria-label="Փակել"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3.5">
+              <div>
+                <label className="block text-[14.5px] font-semibold text-slate-200">
+                  Անուն Ազգանուն
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editUserName}
+                  onChange={(e) => setEditUserName(e.target.value)}
+                  className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16.5px] text-white focus:border-[#E8BA6B] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[14.5px] font-semibold text-slate-200">
+                  Հեռախոսահամար կամ էլ․ փոստ
+                </label>
+                <input
+                  type="text"
+                  value={editUserContact}
+                  onChange={(e) => setEditUserContact(e.target.value)}
+                  placeholder="+374 99 123456 կամ name@example.com"
+                  className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16.5px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[14.5px] font-semibold text-slate-200">
+                  Telegram (@username կամ Chat ID, ըստ ցանկության)
+                </label>
+                <input
+                  type="text"
+                  value={editUserTelegram}
+                  onChange={(e) => setEditUserTelegram(e.target.value)}
+                  placeholder="@username"
+                  className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                />
+              </div>
+
+              {editingUserTarget.role === "organizer" && (
+                <div>
+                  <label className="block text-[14.5px] font-semibold text-slate-200">
+                    Նոր 4-նիշ PIN կոդ (ըստ ցանկության)
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={editUserNewPin}
+                    onChange={(e) =>
+                      setEditUserNewPin(
+                        e.target.value.replace(/\D/g, "").slice(0, 4)
+                      )
+                    }
+                    placeholder="Թողեք դատարկ, եթե չեք փոխում"
+                    className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[17px] tracking-widest text-white placeholder:tracking-normal placeholder:text-[14px] placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+
+            {editUserError && (
+              <div className="rounded-2xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-[14.5px] text-[#FCA5A5]">
+                {editUserError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                disabled={savingUserEdit}
+                onClick={() => setEditingUserTarget(null)}
+                className="btn-secondary-dark !min-h-[48px] px-4 !text-[15px] cursor-pointer"
+              >
+                Չեղարկել
+              </button>
+              <button
+                type="submit"
+                disabled={savingUserEdit}
+                className="btn-brand inline-flex !min-h-[48px] items-center justify-center gap-2 px-4 text-[15px] cursor-pointer"
+              >
+                <Save className="h-4 w-4" />
+                <span>{savingUserEdit ? "Պահպանվում է..." : "Պահպանել"}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Օգտատիրոջ ջնջման հաստատման պատուհան (Confirm Delete Modal) */}
+      {deleteUserTarget && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 sm:p-5 backdrop-blur-sm"
+          onClick={() => !deletingUser && setDeleteUserTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-md rounded-3xl border-2 border-[#EF4444]/50 bg-[#121622] p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
+                Ջնջե՞լ «{deleteUserTarget.name}» օգտատիրոջը
+              </h3>
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={() => setDeleteUserTarget(null)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                aria-label="Փակել"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="text-[15px] leading-relaxed text-slate-300">
+              {deleteUserTarget.role === "organizer"
+                ? "Այս գործողությունը կհեռացնի կազմակերպչի հաշիվը համակարգից և հնարավոր չէ հետ վերադարձնել։"
+                : `Կջնջվեն այս հյուրի բոլոր ${deleteUserTarget.participations.length} գրանցումները և QR անցագրերը։`}
+            </p>
+
+            {deleteUserTarget.role === "organizer" &&
+              deleteUserTarget.events.length > 0 && (
+                <label className="flex items-start gap-3 rounded-2xl border border-[#EF4444]/35 bg-[#EF4444]/10 p-3.5 text-[14px] text-[#FECACA] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={deleteUserWithEvents}
+                    onChange={(e) => setDeleteUserWithEvents(e.target.checked)}
+                    className="mt-1 h-4 w-4 accent-[#EF4444] cursor-pointer"
+                  />
+                  <span>
+                    Ջնջել նաև այս կազմակերպչի ստեղծած{" "}
+                    <strong>{deleteUserTarget.events.length}</strong>{" "}
+                    միջոցառում(ներ)ը և դրանց հյուրերի հայտերը (տեստային տվյալների
+                    լրիվ մաքրում)։
+                  </span>
+                </label>
+              )}
+
+            {deleteUserError && (
+              <div className="rounded-2xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-3 text-[14px] text-[#FCA5A5]">
+                {deleteUserError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={() => setDeleteUserTarget(null)}
+                className="btn-secondary-dark !min-h-[48px] px-4 !text-[15px] cursor-pointer"
+              >
+                Չեղարկել
+              </button>
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={handleConfirmDeleteUser}
+                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl bg-[#EF4444] px-4 text-[15px] font-bold text-white transition hover:bg-[#DC2626] disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>{deletingUser ? "Ջնջվում է..." : "Այո, ջնջել"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Օգտատիրոջ ամբողջական պրոֆիլի պատուհան */}
       {selectedUserProfile && (
         <div
@@ -729,14 +1071,34 @@ export function AdminDashboardClient({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setSelectedUserProfileId(null)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
-                aria-label="Փակել պրոֆիլը"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEditUserModal(selectedUserProfile)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3 text-[13.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/25 cursor-pointer"
+                  title="Խմբագրել օգտատիրոջը"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span className="hidden sm:inline">Խմբագրել</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openDeleteUserModal(selectedUserProfile)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/12 px-3 text-[13.5px] font-bold text-[#FCA5A5] hover:bg-[#EF4444]/22 cursor-pointer"
+                  title="Ջնջել օգտատիրոջը"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span className="hidden sm:inline">Ջնջել</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedUserProfileId(null)}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                  aria-label="Փակել պրոֆիլը"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             {/* Կապի տվյալներ՝ զանգելու և պատճենելու կոճակներով */}
@@ -2098,6 +2460,22 @@ export function AdminDashboardClient({
         {/* ՆԵՐԴԻՐ 3 — ՀԱՐԹԱԿԻ ԲՈԼՈՐ ԳՐԱՆՑՎԱԾ ՕԳՏԱՏԵՐԵՐԸ ԵՎ ԿԱԶՄԱԿԵՐՊԻՉՆԵՐԸ */}
         {activeTab === "users" && (
           <div className="space-y-6">
+            {userActionNotice && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#10B981]/40 bg-[#10B981]/12 px-4 py-3 text-[14.5px] font-medium text-[#6EE7B7]">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[#34D399]" />
+                  <span>{userActionNotice}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setUserActionNotice(null)}
+                  className="text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
             {/* Ամփոփ ցուցանիշներ */}
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div className="rounded-2xl border border-[#DBA354]/25 bg-[#121622] p-5">
@@ -2324,17 +2702,43 @@ export function AdminDashboardClient({
                             </p>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedUserProfileId(user.id);
-                            }}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3.5 text-[13.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/25 cursor-pointer"
-                          >
-                            <Eye className="h-4 w-4" />
-                            <span>Բացել պրոֆիլը</span>
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedUserProfileId(user.id);
+                              }}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3 text-[13.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/25 cursor-pointer"
+                            >
+                              <Eye className="h-4 w-4" />
+                              <span>Պրոֆիլ</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditUserModal(user);
+                              }}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-3 text-[13.5px] font-semibold text-slate-200 hover:border-[#E8BA6B] hover:text-[#F3D192] cursor-pointer"
+                              title="Խմբագրել օգտատիրոջ տվյալները"
+                            >
+                              <Edit3 className="h-4 w-4 text-[#E8BA6B]" />
+                              <span>Խմբագրել</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDeleteUserModal(user);
+                              }}
+                              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 px-3 text-[13.5px] font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/22 cursor-pointer"
+                              title="Ջնջել օգտատիրոջը"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              <span className="hidden sm:inline">Ջնջել</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
 

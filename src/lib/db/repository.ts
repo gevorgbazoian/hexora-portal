@@ -3711,3 +3711,272 @@ export async function updateUserProfileAndPasses(input: {
     contact: updatedOrganizer?.contact || finalGuestContact || "",
   };
 }
+
+export async function adminUpdateUser(input: {
+  userId: string;
+  role: "organizer" | "guest";
+  bookingIds?: string[];
+  name?: string;
+  contact?: string;
+  telegram_target?: string;
+  new_pin?: string;
+}): Promise<{ ok: boolean }> {
+  const cleanName = input.name !== undefined ? input.name.trim() : undefined;
+  if (cleanName !== undefined && cleanName.length < 2) {
+    throw new Error("Խնդրում ենք մուտքագրել առնվազն 2 նիշից բաղկացած անուն։");
+  }
+
+  const cleanBookingIds = Array.from(
+    new Set(
+      (input.bookingIds || [])
+        .map((id) => String(id || "").trim())
+        .filter(Boolean)
+    )
+  );
+
+  // 1. Կազմակերպչի խմբագրում (թարմացնում է organizers + համընկնող bookings_passes)
+  if (input.role === "organizer" && input.userId.startsWith("org:")) {
+    const organizerId = input.userId.slice(4);
+    const updatedOrg = await updateOrganizerProfile(organizerId, {
+      name: cleanName,
+      contact: input.contact !== undefined ? input.contact.trim() : undefined,
+      telegram_target:
+        input.telegram_target !== undefined
+          ? input.telegram_target.trim()
+          : undefined,
+      new_pin:
+        input.new_pin !== undefined && input.new_pin.trim() !== ""
+          ? input.new_pin.trim()
+          : undefined,
+    });
+    if (!updatedOrg) {
+      throw new Error("Օգտատերը չի գտնվել։");
+    }
+
+    // Եթե փոխանցվել են նաև կոնկրետ մասնակցությունների bookingId-ներ, սինխրոնացնում ենք նաև դրանք
+    if (cleanBookingIds.length > 0) {
+      if (isPostgresConfigured()) {
+        const pool = await ensurePostgresReady();
+        await pool.query(
+          `update public.bookings_passes
+           set guest_name = $1, guest_contact = $2
+           where id = any($3::text[])`,
+          [updatedOrg.name, updatedOrg.contact, cleanBookingIds]
+        );
+      } else if (isSupabaseConfigured()) {
+        const sb = getSupabaseServerClient()!;
+        await sb
+          .from("bookings_passes")
+          .update({
+            guest_name: updatedOrg.name,
+            guest_contact: updatedOrg.contact,
+          })
+          .in("id", cleanBookingIds);
+      } else {
+        const store = readLocalStore();
+        const idSet = new Set(cleanBookingIds);
+        store.bookings_passes = store.bookings_passes.map((b) =>
+          idSet.has(b.id)
+            ? {
+                ...b,
+                guest_name: updatedOrg.name,
+                guest_contact: updatedOrg.contact,
+              }
+            : b
+        );
+        writeLocalStore(store);
+      }
+    }
+
+    return { ok: true };
+  }
+
+  // 2. Հյուրի խմբագրում (թարմացնում է տվյալ հյուրի բոլոր bookings_passes գրառումները)
+  const targetIds =
+    cleanBookingIds.length > 0
+      ? cleanBookingIds
+      : input.userId.startsWith("guest:")
+      ? [input.userId.slice(6)]
+      : [];
+
+  if (targetIds.length === 0) {
+    throw new Error("Հյուրի գրառումը չի գտնվել։");
+  }
+
+  let finalContact: string | undefined = undefined;
+  if (input.contact !== undefined) {
+    const trimmed = input.contact.trim();
+    if (!trimmed) {
+      finalContact = "";
+    } else if (trimmed.startsWith("@")) {
+      finalContact = trimmed;
+    } else {
+      const check = validateGuestContact(trimmed, { required: false });
+      if (!check.valid) {
+        throw new Error(
+          check.error || "Խնդրում ենք նշել ճիշտ հեռախոսահամար կամ էլ․ փոստ։"
+        );
+      }
+      finalContact = check.formatted;
+    }
+  } else if (
+    input.telegram_target !== undefined &&
+    input.telegram_target.trim().startsWith("@")
+  ) {
+    finalContact = input.telegram_target.trim();
+  }
+
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    await pool.query(
+      `update public.bookings_passes
+       set guest_name = coalesce($1, guest_name),
+           guest_contact = coalesce($2, guest_contact)
+       where id = any($3::text[])`,
+      [cleanName ?? null, finalContact ?? null, targetIds]
+    );
+    return { ok: true };
+  }
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseServerClient()!;
+    const updates: Partial<BookingPass> = {};
+    if (cleanName !== undefined) updates.guest_name = cleanName;
+    if (finalContact !== undefined) updates.guest_contact = finalContact;
+    if (Object.keys(updates).length > 0) {
+      await sb.from("bookings_passes").update(updates).in("id", targetIds);
+    }
+    return { ok: true };
+  }
+
+  const store = readLocalStore();
+  const idSet = new Set(targetIds);
+  store.bookings_passes = store.bookings_passes.map((b) =>
+    idSet.has(b.id)
+      ? {
+          ...b,
+          ...(cleanName !== undefined ? { guest_name: cleanName } : {}),
+          ...(finalContact !== undefined ? { guest_contact: finalContact } : {}),
+        }
+      : b
+  );
+  writeLocalStore(store);
+  return { ok: true };
+}
+
+export async function adminDeleteUser(input: {
+  userId: string;
+  role: "organizer" | "guest";
+  bookingIds?: string[];
+  deleteEvents?: boolean;
+}): Promise<{ ok: boolean }> {
+  const cleanBookingIds = Array.from(
+    new Set(
+      (input.bookingIds || [])
+        .map((id) => String(id || "").trim())
+        .filter(Boolean)
+    )
+  );
+
+  // 1. Կազմակերպչի ջնջում (ըստ ընտրության՝ նաև իր ստեղծած ոչ-դեմո միջոցառումներով)
+  if (input.role === "organizer" && input.userId.startsWith("org:")) {
+    const organizerId = input.userId.slice(4);
+    const shouldDeleteEvents = Boolean(input.deleteEvents);
+
+    if (isPostgresConfigured()) {
+      const pool = await ensurePostgresReady();
+      if (shouldDeleteEvents) {
+        await pool.query(
+          "delete from public.events where organizer_id = $1 and is_demo = false",
+          [organizerId]
+        );
+      }
+      if (cleanBookingIds.length > 0) {
+        await pool.query(
+          "delete from public.bookings_passes where id = any($1::text[])",
+          [cleanBookingIds]
+        );
+      }
+      await pool.query("delete from public.organizers where id = $1", [
+        organizerId,
+      ]);
+      return { ok: true };
+    }
+
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseServerClient()!;
+      if (shouldDeleteEvents) {
+        await sb
+          .from("events")
+          .delete()
+          .eq("organizer_id", organizerId)
+          .eq("is_demo", false);
+      }
+      if (cleanBookingIds.length > 0) {
+        await sb.from("bookings_passes").delete().in("id", cleanBookingIds);
+      }
+      await sb.from("organizers").delete().eq("id", organizerId);
+      return { ok: true };
+    }
+
+    const store = readLocalStore();
+    if (shouldDeleteEvents) {
+      const deletedEventIds = new Set(
+        store.events
+          .filter((e) => e.organizer_id === organizerId && !e.is_demo)
+          .map((e) => e.id)
+      );
+      store.events = store.events.filter((e) => !deletedEventIds.has(e.id));
+      store.slots = store.slots.filter((s) => !deletedEventIds.has(s.event_id));
+      store.bookings_passes = store.bookings_passes.filter(
+        (b) => !deletedEventIds.has(b.event_id)
+      );
+    } else {
+      store.events = store.events.map((e) =>
+        e.organizer_id === organizerId ? { ...e, organizer_id: null } : e
+      );
+    }
+    if (cleanBookingIds.length > 0) {
+      const idSet = new Set(cleanBookingIds);
+      store.bookings_passes = store.bookings_passes.filter(
+        (b) => !idSet.has(b.id)
+      );
+    }
+    store.organizers = store.organizers.filter((o) => o.id !== organizerId);
+    writeLocalStore(store);
+    return { ok: true };
+  }
+
+  // 2. Հյուրի ջնջում (ջնջում է իր մասնակցությունները bookings_passes-ից)
+  const targetIds =
+    cleanBookingIds.length > 0
+      ? cleanBookingIds
+      : input.userId.startsWith("guest:")
+      ? [input.userId.slice(6)]
+      : [];
+
+  if (targetIds.length === 0) {
+    return { ok: false };
+  }
+
+  if (isPostgresConfigured()) {
+    const pool = await ensurePostgresReady();
+    await pool.query(
+      "delete from public.bookings_passes where id = any($1::text[])",
+      [targetIds]
+    );
+    return { ok: true };
+  }
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseServerClient()!;
+    await sb.from("bookings_passes").delete().in("id", targetIds);
+    return { ok: true };
+  }
+
+  const store = readLocalStore();
+  const idSet = new Set(targetIds);
+  store.bookings_passes = store.bookings_passes.filter((b) => !idSet.has(b.id));
+  writeLocalStore(store);
+  return { ok: true };
+}
