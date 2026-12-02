@@ -16,7 +16,6 @@ import { EventWithAvailability } from "@/types/portal";
 import {
   ENTERTAINMENT_CATEGORIES,
   getEventCategoryConfig,
-  PERSONAL_CATEGORIES,
 } from "@/lib/event-categories";
 import {
   formatAmd,
@@ -71,6 +70,9 @@ export function PublicEventsShowcase({
       : "";
 
     return events.filter((ev) => {
+      // Անձնական տոները (invitation) երբեք չեն ցուցադրվում հանրային ցուցափեղկում
+      if (ev.mode === "invitation") return false;
+
       // 1. Որոնում՝ անվանումով կամ վայրով
       if (q) {
         const hay = `${ev.title} ${ev.location_name} ${ev.description || ""}`.toLowerCase();
@@ -79,14 +81,12 @@ export function PublicEventsShowcase({
 
       // 2. Կատեգորիայի ֆիլտր
       if (categoryFilter !== "all") {
-        const catId =
-          ev.event_category ||
-          (ev.mode === "invitation" ? "wedding" : "private_party");
+        const catId = ev.event_category || "private_party";
         if (catId !== categoryFilter) return false;
       }
 
       // 3. Գնի ֆիլտր (Անվճար / Վճարովի)
-      const isPaid = ev.mode !== "invitation" && (ev.price_amd || 0) > 0;
+      const isPaid = (ev.price_amd || 0) > 0;
       if (priceFilter === "free" && isPaid) return false;
       if (priceFilter === "paid" && !isPaid) return false;
 
@@ -154,7 +154,7 @@ export function PublicEventsShowcase({
             )}
           </div>
 
-          {/* Կատեգորիայի ընտրիչ */}
+          {/* Կատեգորիայի ընտրիչ — միայն Միջոցառումների կատեգորիաները */}
           <div className="md:col-span-4">
             <select
               aria-label="Ընտրել կատեգորիան"
@@ -165,20 +165,11 @@ export function PublicEventsShowcase({
               <option value="all" className="bg-[#0B0D14]">
                 Բոլոր կատեգորիաները
               </option>
-              <optgroup label="Միջոցառումներ" className="bg-[#0B0D14]">
-                {ENTERTAINMENT_CATEGORIES.map((cat) => (
-                  <option key={cat.id} value={cat.id} className="bg-[#0B0D14]">
-                    {cat.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Անձնական տոներ" className="bg-[#0B0D14]">
-                {PERSONAL_CATEGORIES.map((cat) => (
-                  <option key={cat.id} value={cat.id} className="bg-[#0B0D14]">
-                    {cat.label}
-                  </option>
-                ))}
-              </optgroup>
+              {ENTERTAINMENT_CATEGORIES.map((cat) => (
+                <option key={cat.id} value={cat.id} className="bg-[#0B0D14]">
+                  {cat.label}
+                </option>
+              ))}
             </select>
           </div>
 

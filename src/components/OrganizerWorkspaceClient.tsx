@@ -1454,7 +1454,7 @@ export function OrganizerWorkspaceClient({
           location_name: locationName.trim(),
           map_url: mapUrl.trim(),
           cover_image_url: coverImageUrlDraft.trim(),
-          is_public: isPublicDraft,
+          is_public: newMode === "ticket_slot" ? isPublicDraft : false,
           total_capacity: parsedTotalCap,
           tables_count: parsedTablesCount,
           table_names: Array.from(
@@ -2836,39 +2836,46 @@ export function OrganizerWorkspaceClient({
                     {formatArmenianTime(activeEvent.event_date)} •{" "}
                     {activeEvent.location_name}
                   </span>
-                  <button
-                    type="button"
-                    disabled={togglingPublic}
-                    onClick={async () => {
-                      if (!activeEvent) return;
-                      setTogglingPublic(true);
-                      try {
-                        await persistEventSettings({
-                          is_public: !activeEvent.is_public,
-                        });
-                      } finally {
-                        setTogglingPublic(false);
-                      }
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] font-bold transition cursor-pointer disabled:opacity-50 ${
-                      activeEvent.is_public
-                        ? "border-[#10B981]/45 bg-[#10B981]/14 text-[#6EE7B7] hover:bg-[#10B981]/22"
-                        : "border-white/15 bg-white/[0.06] text-slate-300 hover:border-[#DBA354]/55 hover:text-[#F3D192]"
-                    }`}
-                    title="Սեղմեք՝ Հանրային (Public) և Փակ (Private) ռեժիմները փոխելու համար"
-                  >
-                    {activeEvent.is_public ? (
-                      <>
-                        <Globe className="h-3.5 w-3.5" />
-                        <span>Հանրային (Public • Գլխավոր էջում)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="h-3.5 w-3.5" />
-                        <span>Փակ (Private • Միայն հղումով)</span>
-                      </>
-                    )}
-                  </button>
+                  {activeEvent.mode === "ticket_slot" ? (
+                    <button
+                      type="button"
+                      disabled={togglingPublic}
+                      onClick={async () => {
+                        if (!activeEvent) return;
+                        setTogglingPublic(true);
+                        try {
+                          await persistEventSettings({
+                            is_public: !activeEvent.is_public,
+                          });
+                        } finally {
+                          setTogglingPublic(false);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                        activeEvent.is_public
+                          ? "border-[#10B981]/45 bg-[#10B981]/14 text-[#6EE7B7] hover:bg-[#10B981]/22"
+                          : "border-white/15 bg-white/[0.06] text-slate-300 hover:border-[#DBA354]/55 hover:text-[#F3D192]"
+                      }`}
+                      title="Սեղմեք՝ Հանրային (Public) և Փակ (Private) ռեժիմները փոխելու համար"
+                    >
+                      {activeEvent.is_public ? (
+                        <>
+                          <Globe className="h-3.5 w-3.5" />
+                          <span>Հանրային (Public • Գլխավոր էջում)</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-3.5 w-3.5" />
+                          <span>Փակ (Private • Միայն հղումով)</span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-[12.5px] font-bold text-slate-300">
+                      <Lock className="h-3.5 w-3.5 text-[#E8BA6B]" />
+                      <span>Փակ հրավեր (Միայն հղումով)</span>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -4662,48 +4669,60 @@ export function OrganizerWorkspaceClient({
                         </div>
                       </div>
 
-                      {/* Հասանելիություն՝ Private (Փակ) vs Public (Հանրային գլխավոր էջում) + Նկար */}
+                      {/* Հասանելիություն՝ Private (Փակ) vs Public (միայն Միջոցառումների համար) + Նկար */}
                       <div className="sm:col-span-2 space-y-3 rounded-2xl border border-[#DBA354]/25 bg-[#0B0D14]/80 p-4">
-                        <label className="block text-[15px] font-bold text-[#FAF6EE]">
-                          Հասանելիություն (Public / Private)
-                        </label>
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          <button
-                            type="button"
-                            onClick={() => setIsPublicDraft(false)}
-                            className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
-                              !isPublicDraft
-                                ? "border-[#F0C87C] bg-[#DBA354]/18 text-[#FAF6EE]"
-                                : "border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/50"
-                            }`}
-                          >
-                            <p className="flex items-center gap-1.5 text-[15.5px] font-bold">
-                              <Lock className="h-4 w-4 text-[#E8BA6B]" />
-                              <span>Փակ (Private)</span>
-                            </p>
-                            <p className="mt-0.5 text-[13px] text-[#B8BECB]">
-                              Միայն Ձեր ուղարկած հղումով (չի երևում գլխավոր էջում)
-                            </p>
-                          </button>
+                        {newMode === "ticket_slot" ? (
+                          <>
+                            <label className="block text-[15px] font-bold text-[#FAF6EE]">
+                              Հասանելիություն (Public / Private)
+                            </label>
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                              <button
+                                type="button"
+                                onClick={() => setIsPublicDraft(false)}
+                                className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
+                                  !isPublicDraft
+                                    ? "border-[#F0C87C] bg-[#DBA354]/18 text-[#FAF6EE]"
+                                    : "border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/50"
+                                }`}
+                              >
+                                <p className="flex items-center gap-1.5 text-[15.5px] font-bold">
+                                  <Lock className="h-4 w-4 text-[#E8BA6B]" />
+                                  <span>Փակ (Private)</span>
+                                </p>
+                                <p className="mt-0.5 text-[13px] text-[#B8BECB]">
+                                  Միայն Ձեր ուղարկած հղումով (չի երևում գլխավոր էջում)
+                                </p>
+                              </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setIsPublicDraft(true)}
-                            className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
-                              isPublicDraft
-                                ? "border-[#10B981] bg-[#10B981]/16 text-[#FAF6EE]"
-                                : "border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/50"
-                            }`}
-                          >
-                            <p className="flex items-center gap-1.5 text-[15.5px] font-bold">
-                              <Globe className="h-4 w-4 text-[#34D399]" />
-                              <span>Հանրային (Public)</span>
-                            </p>
-                            <p className="mt-0.5 text-[13px] text-[#B8BECB]">
-                              Ցուցադրվում է գլխավոր էջի «Բոլոր միջոցառումները» բաժնում
-                            </p>
-                          </button>
-                        </div>
+                              <button
+                                type="button"
+                                onClick={() => setIsPublicDraft(true)}
+                                className={`rounded-xl border-2 p-3.5 text-left transition cursor-pointer ${
+                                  isPublicDraft
+                                    ? "border-[#10B981] bg-[#10B981]/16 text-[#FAF6EE]"
+                                    : "border-white/12 bg-[#111522] text-[#C5CBD8] hover:border-[#DBA354]/50"
+                                }`}
+                              >
+                                <p className="flex items-center gap-1.5 text-[15.5px] font-bold">
+                                  <Globe className="h-4 w-4 text-[#34D399]" />
+                                  <span>Հանրային (Public)</span>
+                                </p>
+                                <p className="mt-0.5 text-[13px] text-[#B8BECB]">
+                                  Ցուցադրվում է գլխավոր էջի «Բոլոր միջոցառումները» բաժնում
+                                </p>
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#121622] px-3.5 py-2.5 text-[14px] text-[#D8DCE6]">
+                            <Lock className="h-4 w-4 shrink-0 text-[#E8BA6B]" />
+                            <span>
+                              Անձնական տոները միշտ <strong>փակ են</strong> և
+                              հասանելի են միայն Ձեր ուղարկած հղումով։
+                            </span>
+                          </div>
+                        )}
 
                         {/* Միջոցառման նկար (Cover photo, ըստ ցանկության) */}
                         <div className="pt-1 space-y-2 border-t border-white/[0.08]">

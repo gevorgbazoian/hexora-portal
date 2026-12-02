@@ -171,14 +171,15 @@ export async function listHomepageEvents(): Promise<EventWithAvailability[]> {
 }
 
 /**
- * Գլխավոր էջի «Բոլոր միջոցառումները» ցուցափեղկ — վերադարձնում է ՄԻԱՅՆ Public (is_public = true) միջոցառումները։
- * Փակ (Private / is_public = false) անձնական հրավերներն ու միջոցառումները ԵՐԲԵՔ չեն ցուցադրվում։
+ * Գլխավոր էջի «Բոլոր միջոցառումները» ցուցափեղկ — վերադարձնում է ՄԻԱՅՆ Public (is_public = true)
+ * և Միջոցառումների (mode = 'ticket_slot') իրադարձությունները։
+ * Անձնական տոները (mode = 'invitation') և փակ (Private) միջոցառումները ԵՐԲԵՔ չեն ցուցադրվում։
  */
 export async function listPublicEvents(): Promise<EventWithAvailability[]> {
   if (isPostgresConfigured()) {
     const pool = await ensurePostgresReady();
     const eventsRes = await pool.query(
-      "select * from public.events where is_public = true order by is_demo asc, event_date asc, created_at desc"
+      "select * from public.events where is_public = true and mode = 'ticket_slot' order by is_demo asc, event_date asc, created_at desc"
     );
     const events = eventsRes.rows.map(mapPgEvent);
     if (events.length === 0) return [];
@@ -212,6 +213,7 @@ export async function listPublicEvents(): Promise<EventWithAvailability[]> {
       .from("events")
       .select("*")
       .eq("is_public", true)
+      .eq("mode", "ticket_slot")
       .order("event_date", { ascending: true });
 
     if (error || !events || events.length === 0) return [];
@@ -223,7 +225,7 @@ export async function listPublicEvents(): Promise<EventWithAvailability[]> {
     ]);
 
     return (events as PortalEvent[])
-      .filter((e) => e.is_public)
+      .filter((e) => e.is_public && e.mode === "ticket_slot")
       .sort((a, b) => Number(a.is_demo) - Number(b.is_demo))
       .map((event) =>
         computeEventAvailability(
@@ -238,7 +240,7 @@ export async function listPublicEvents(): Promise<EventWithAvailability[]> {
 
   const store = readLocalStore();
   return store.events
-    .filter((e) => e.is_public)
+    .filter((e) => e.is_public && e.mode === "ticket_slot")
     .sort((a, b) => {
       if (a.is_demo !== b.is_demo) return Number(a.is_demo) - Number(b.is_demo);
       return new Date(a.event_date).getTime() - new Date(b.event_date).getTime();
@@ -441,8 +443,8 @@ function sanitizeThemePreset(raw?: string): EventThemePreset {
 export async function createEvent(
   input: CreateEventInput
 ): Promise<EventWithAvailability> {
-  // Public / Private ընտրությունը կազմակերպչի կողմից (լռելյայն՝ Փակ / Private)
-  const isPublic = Boolean(input.is_public);
+  // Անձնական տոները (invitation) միշտ փակ են (Private), իսկ միջոցառումները (ticket_slot) կարող են լինել Public կամ Private
+  const isPublic = input.mode === "invitation" ? false : Boolean(input.is_public);
   const coverImageUrl = (input.cover_image_url || "").trim().slice(0, 600);
   const themePreset = sanitizeThemePreset(input.theme_preset);
   const eventCategory = sanitizeEventCategory(input.event_category, input.mode);
@@ -2784,7 +2786,7 @@ export async function updateEventSettings(
       values.push(cleanUpdates.organizer_telegram);
     }
     if (cleanUpdates.is_public !== undefined) {
-      sets.push(`is_public = $${i++}`);
+      sets.push(`is_public = case when mode = 'invitation' then false else $${i++} end`);
       values.push(cleanUpdates.is_public);
     }
     if (cleanUpdates.cover_image_url !== undefined) {
