@@ -14,14 +14,15 @@ import {
 } from "lucide-react";
 import { EventWithAvailability } from "@/types/portal";
 import {
-  ENTERTAINMENT_CATEGORIES,
-  getEventCategoryConfig,
-} from "@/lib/event-categories";
+  getLocalizedCategoriesForMode,
+  getLocalizedCategoryConfig,
+} from "@/lib/i18n/categories-i18n";
 import {
   formatAmd,
   formatArmenianDate,
   formatArmenianTime,
 } from "@/lib/format";
+import { useLanguage } from "@/components/LanguageProvider";
 
 type DateFilterPreset = "all" | "today" | "week" | "month" | "exact";
 type PriceFilter = "all" | "free" | "paid";
@@ -43,6 +44,11 @@ export function PublicEventsShowcase({
 }: {
   events: EventWithAvailability[];
 }) {
+  const { locale, t, tr } = useLanguage();
+  const localizedEntertainmentCategories = useMemo(
+    () => getLocalizedCategoriesForMode("ticket_slot", locale),
+    [locale]
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [datePreset, setDatePreset] = useState<DateFilterPreset>("all");
@@ -139,7 +145,11 @@ export function PublicEventsShowcase({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Որոնել անվանումով կամ վայրով..."
+              placeholder={tr(
+                "Որոնել անվանումով կամ վայրով...",
+                "Поиск по названию или месту...",
+                "Search by title or venue..."
+              )}
               className="min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D14]/90 pl-10 pr-9 text-[15.5px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
             />
             {searchQuery && (
@@ -147,7 +157,7 @@ export function PublicEventsShowcase({
                 type="button"
                 onClick={() => setSearchQuery("")}
                 className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
-                aria-label="Մաքրել որոնումը"
+                aria-label={tr("Մաքրել որոնումը", "Очистить поиск", "Clear search")}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -157,15 +167,15 @@ export function PublicEventsShowcase({
           {/* Կատեգորիայի ընտրիչ — միայն Միջոցառումների կատեգորիաները */}
           <div className="md:col-span-4">
             <select
-              aria-label="Ընտրել կատեգորիան"
+              aria-label={tr("Ընտրել կատեգորիան", "Выберите категорию", "Select category")}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               className="min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D14]/90 px-3.5 text-[15.5px] text-white focus:border-[#E8BA6B] focus:outline-none cursor-pointer"
             >
               <option value="all" className="bg-[#0B0D14]">
-                Բոլոր կատեգորիաները
+                {tr("Բոլոր կատեգորիաները", "Все категории", "All categories")}
               </option>
-              {ENTERTAINMENT_CATEGORIES.map((cat) => (
+              {localizedEntertainmentCategories.map((cat) => (
                 <option key={cat.id} value={cat.id} className="bg-[#0B0D14]">
                   {cat.label}
                 </option>
@@ -177,9 +187,9 @@ export function PublicEventsShowcase({
           <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/12 bg-[#0B0D14]/90 p-1 md:col-span-3">
             {(
               [
-                { id: "all", label: "Բոլորը" },
-                { id: "free", label: "Անվճար" },
-                { id: "paid", label: "Վճարովի" },
+                { id: "all", label: t.common.all },
+                { id: "free", label: t.common.free },
+                { id: "paid", label: t.common.paid },
               ] as const
             ).map((opt) => (
               <button
@@ -203,14 +213,14 @@ export function PublicEventsShowcase({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-slate-400 mr-1">
               <SlidersHorizontal className="h-3.5 w-3.5 text-[#E8BA6B]" />
-              <span>Ամսաթիվ՝</span>
+              <span>{tr("Ամսաթիվ՝", "Дата:", "Date:")}</span>
             </span>
             {(
               [
-                { id: "all", label: "Բոլոր օրերը" },
-                { id: "today", label: "Այսօր" },
-                { id: "week", label: "Այս շաբաթ" },
-                { id: "month", label: "Այս ամիս" },
+                { id: "all", label: tr("Բոլոր օրերը", "Все даты", "Any date") },
+                { id: "today", label: tr("Այսօր", "Сегодня", "Today") },
+                { id: "week", label: tr("Այս շաբաթ", "Эта неделя", "This week") },
+                { id: "month", label: tr("Այս ամիս", "Этот месяц", "This month") },
               ] as const
             ).map((opt) => (
               <button
@@ -231,7 +241,7 @@ export function PublicEventsShowcase({
             ))}
             <input
               type="date"
-              aria-label="Ընտրել կոնկրետ ամսաթիվ"
+              aria-label={tr("Ընտրել կոնկրետ ամսաթիվ", "Выбрать точную дату", "Select exact date")}
               value={exactDate}
               onChange={(e) => {
                 const val = e.target.value;
@@ -248,7 +258,7 @@ export function PublicEventsShowcase({
 
           <div className="flex items-center gap-3 text-[13.5px]">
             <span className="text-slate-400">
-              Գտնվեց՝{" "}
+              {tr("Գտնվեց՝", "Найдено:", "Found:")}{" "}
               <strong className="text-white">{filteredEvents.length}</strong>
             </span>
             {hasActiveFilters && (
@@ -257,7 +267,7 @@ export function PublicEventsShowcase({
                 onClick={resetFilters}
                 className="font-semibold text-[#F3D192] hover:underline cursor-pointer"
               >
-                Մաքրել ֆիլտրերը
+                {tr("Մաքրել ֆիլտրերը", "Сбросить фильтры", "Reset filters")}
               </button>
             )}
           </div>
@@ -269,13 +279,29 @@ export function PublicEventsShowcase({
         <div className="obsidian-glass rounded-3xl p-10 text-center space-y-4">
           <p className="text-[19px] font-semibold text-[#FAF6EE]">
             {hasActiveFilters
-              ? "Ընտրված ֆիլտրերով հանրային միջոցառում չի գտնվել։"
-              : "Այս պահին հանրային միջոցառումներ չկան։"}
+              ? tr(
+                  "Ընտրված ֆիլտրերով հանրային միջոցառում չի գտնվել։",
+                  "По выбранным фильтрам публичных мероприятий не найдено.",
+                  "No public events match your selected filters."
+                )
+              : tr(
+                  "Այս պահին հանրային միջոցառումներ չկան։",
+                  "Сейчас нет активных публичных мероприятий.",
+                  "There are no public events at the moment."
+                )}
           </p>
           <p className="text-[15.5px] text-[#A9B0C0]">
             {hasActiveFilters
-              ? "Փորձեք փոխել կատեգորիան, ամսաթիվը կամ մաքրել որոնման դաշտը։"
-              : "Կարող եք ստեղծել Ձեր սեփական հանրային կամ փակ միջոցառումը 2 րոպեում։"}
+              ? tr(
+                  "Փորձեք փոխել կատեգորիան, ամսաթիվը կամ մաքրել որոնման դաշտը։",
+                  "Попробуйте изменить категорию, дату или очистить поиск.",
+                  "Try changing the category, date, or clearing your search query."
+                )
+              : tr(
+                  "Կարող եք ստեղծել Ձեր սեփական հանրային կամ փակ միջոցառումը 2 րոպեում։",
+                  "Вы можете создать своё публичное или закрытое мероприятие за 2 минуты.",
+                  "You can create your own public or private event in 2 minutes."
+                )}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             {hasActiveFilters ? (
@@ -284,14 +310,18 @@ export function PublicEventsShowcase({
                 onClick={resetFilters}
                 className="btn-brand inline-flex items-center px-6 cursor-pointer"
               >
-                Ցույց տալ բոլոր միջոցառումները
+                {tr(
+                  "Ցույց տալ բոլոր միջոցառումները",
+                  "Показать все мероприятия",
+                  "Show all events"
+                )}
               </button>
             ) : (
               <Link
                 href="/profile?create=event"
                 className="btn-brand inline-flex items-center px-7"
               >
-                Ստեղծել միջոցառում
+                {t.home.ctaCreateEvent}
               </Link>
             )}
           </div>
@@ -301,9 +331,10 @@ export function PublicEventsShowcase({
           {filteredEvents.map((event) => {
             const isInvitation = event.mode === "invitation";
             const isSoldOut = event.remaining_count <= 0;
-            const catCfg = getEventCategoryConfig(
+            const catCfg = getLocalizedCategoryConfig(
               event.event_category,
-              event.mode
+              event.mode,
+              locale
             );
             const hasCover = Boolean(event.cover_image_url?.trim());
 
@@ -372,8 +403,12 @@ export function PublicEventsShowcase({
                         }`}
                       >
                         {isSoldOut
-                          ? "Տեղերը սպառված են"
-                          : `Մնացել է ${event.remaining_count} տեղ`}
+                          ? tr("Տեղերը սպառված են", "Места закончились", "Sold out")
+                          : tr(
+                              `Մնացել է ${event.remaining_count} տեղ`,
+                              `Осталось ${event.remaining_count} мест`,
+                              `${event.remaining_count} seats left`
+                            )}
                       </span>
                     </div>
                   </div>
@@ -395,7 +430,7 @@ export function PublicEventsShowcase({
                       <p className="flex items-center gap-2">
                         <Calendar className="h-4 w-4 shrink-0 text-[#DBA354]" />
                         <span>
-                          {formatArmenianDate(event.event_date)} •{" "}
+                          {formatArmenianDate(event.event_date, locale)} •{" "}
                           <strong className="text-[#FAF6EE]">
                             {formatArmenianTime(event.event_date)}
                           </strong>
@@ -415,7 +450,7 @@ export function PublicEventsShowcase({
                 <div className="px-5 pb-5 sm:px-6 sm:pb-6 space-y-3">
                   <div className="flex items-center justify-between px-1">
                     <span className="text-[14.5px] text-[#98A0B3]">
-                      Մասնակցություն
+                      {tr("Մասնակցություն", "Участие", "Admission")}
                     </span>
                     <span
                       className={`text-[20px] font-extrabold ${
@@ -424,7 +459,9 @@ export function PublicEventsShowcase({
                           : "text-[#ECC074]"
                       }`}
                     >
-                      {isInvitation ? "Անվճար" : formatAmd(event.price_amd)}
+                      {isInvitation
+                        ? t.common.free
+                        : formatAmd(event.price_amd, locale)}
                     </span>
                   </div>
 
@@ -438,10 +475,22 @@ export function PublicEventsShowcase({
                   >
                     <span>
                       {isSoldOut
-                        ? "Գրանցումը փակ է (Դիտել)"
+                        ? tr(
+                            "Գրանցումը փակ է (Դիտել)",
+                            "Регистрация закрыта (Открыть)",
+                            "Registration Closed (View)"
+                          )
                         : isInvitation
-                        ? "Բացել հրավիրատոմսը"
-                        : "Դիտել և ամրագրել"}
+                        ? tr(
+                            "Բացել հրավիրատոմսը",
+                            "Открыть приглашение",
+                            "Open Invitation"
+                          )
+                        : tr(
+                            "Դիտել և ամրագրել",
+                            "Смотреть и забронировать",
+                            "View & Reserve"
+                          )}
                     </span>
                     <ArrowRight className="h-5 w-5 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </Link>

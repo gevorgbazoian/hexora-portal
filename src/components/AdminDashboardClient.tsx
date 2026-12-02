@@ -36,6 +36,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { useLanguage } from "@/components/LanguageProvider";
 import { QrScannerPanel } from "@/components/QrScannerPanel";
 import { HexoraSignatureBar } from "@/components/SiteFooter";
 import { VenueAutocompleteInput } from "@/components/VenueAutocompleteInput";
@@ -47,7 +49,12 @@ import {
   EventWithAvailability,
   ScheduleItem,
 } from "@/types/portal";
-import { EVENT_THEME_LIST } from "@/lib/themes";
+import { getLocalizedThemes } from "@/lib/i18n/categories-i18n";
+import {
+  localizeSeatName,
+  localizeTableName,
+  translateApiMessage,
+} from "@/lib/i18n/translate-message";
 import { sanitizePositiveIntInput } from "@/lib/event-categories";
 import {
   formatAmd,
@@ -87,6 +94,8 @@ export function AdminDashboardClient({
   telegramEnabled: boolean;
 }) {
   const searchParams = useSearchParams();
+  const { locale, tr } = useLanguage();
+  const localizedThemes = useMemo(() => getLocalizedThemes(locale), [locale]);
   const initialCreateMode = parseCreateMode(searchParams.get("create"));
 
   // Պաշտպանված մուտքի վիճակ (PIN կամ գաղտնաբառ՝ .env-ից)
@@ -166,9 +175,9 @@ export function AdminDashboardClient({
   const [priceAmd, setPriceAmd] = useState(0);
   const [serviceFeeAmd, setServiceFeeAmd] = useState(0);
   const [paymentDetails, setPaymentDetails] = useState("");
-  const [scheduleDrafts, setScheduleDrafts] = useState<ScheduleItem[]>([
-    { time: "14:30", title: "Եկեղեցի", location: "" },
-    { time: "17:30", title: "Սրահ", location: "" },
+  const [scheduleDrafts, setScheduleDrafts] = useState<ScheduleItem[]>(() => [
+    { time: "14:30", title: tr("Եկեղեցի", "Церковь", "Church"), location: "" },
+    { time: "17:30", title: tr("Սրահ", "Зал", "Hall"), location: "" },
   ]);
   const [slotDrafts, setSlotDrafts] = useState<SlotDraft[]>([]);
   const [creating, setCreating] = useState(false);
@@ -224,7 +233,14 @@ export function AdminDashboardClient({
 
       const data = await res.json();
       if (!res.ok) {
-        setAuthError(data.error || "Սխալ մուտքի կոդ կամ գաղտնաբառ։");
+        setAuthError(
+          translateApiMessage(data.error, locale) ||
+            tr(
+              "Սխալ մուտքի կոդ կամ գաղտնաբառ։",
+              "Неверный код доступа или пароль.",
+              "Incorrect passcode or password."
+            )
+        );
         setAuthLoading(false);
         return;
       }
@@ -233,7 +249,13 @@ export function AdminDashboardClient({
       setAuthenticated(true);
       await refreshAll();
     } catch {
-      setAuthError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+      setAuthError(
+        tr(
+          "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+          "Ошибка соединения. Пожалуйста, попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setAuthLoading(false);
     }
@@ -278,7 +300,13 @@ export function AdminDashboardClient({
     setCreateError(null);
 
     if (!title.trim() || !locationName.trim() || !eventDate) {
-      setCreateError("Խնդրում ենք լրացնել անվանումը, ամսաթիվը և վայրը։");
+      setCreateError(
+        tr(
+          "Խնդրում ենք լրացնել անվանումը, ամսաթիվը և վայրը։",
+          "Пожалуйста, укажите название, дату и место.",
+          "Please enter title, date, and venue."
+        )
+      );
       return;
     }
 
@@ -322,7 +350,10 @@ export function AdminDashboardClient({
         return;
       }
       if (!res.ok) {
-        setCreateError(data.error || "Չհաջողվեց ստեղծել։");
+        setCreateError(
+          translateApiMessage(data.error, locale) ||
+            tr("Չհաջողվեց ստեղծել։", "Не удалось создать.", "Failed to create.")
+        );
         setCreating(false);
         return;
       }
@@ -338,7 +369,13 @@ export function AdminDashboardClient({
       setShowCreateForm(false);
       await refreshAll();
     } catch {
-      setCreateError("Կապի խնդիր։ Փորձեք կրկին։");
+      setCreateError(
+        tr(
+          "Կապի խնդիր։ Փորձեք կրկին։",
+          "Ошибка соединения. Попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setCreating(false);
     }
@@ -347,7 +384,13 @@ export function AdminDashboardClient({
   async function handleDeleteEvent(eventId: string) {
     if (
       typeof window !== "undefined" &&
-      !window.confirm("Վստա՞հ եք, որ ցանկանում եք հեռացնել այս իրադարձությունը։")
+      !window.confirm(
+        tr(
+          "Վստա՞հ եք, որ ցանկանում եք հեռացնել այս իրադարձությունը։",
+          "Вы уверены, что хотите удалить это мероприятие?",
+          "Are you sure you want to delete this event?"
+        )
+      )
     ) {
       return;
     }
@@ -405,7 +448,13 @@ export function AdminDashboardClient({
   async function handleDeleteBooking(bookingId: string) {
     if (
       typeof window !== "undefined" &&
-      !window.confirm("Հեռացնե՞լ այս հայտը հյուրերի ցանկից։")
+      !window.confirm(
+        tr(
+          "Հեռացնե՞լ այս հայտը հյուրերի ցանկից։",
+          "Удалить эту запись из списка гостей?",
+          "Remove this booking from the guest list?"
+        )
+      )
     ) {
       return;
     }
@@ -558,13 +607,25 @@ export function AdminDashboardClient({
 
     const trimmedName = editUserName.trim();
     if (trimmedName.length < 2) {
-      setEditUserError("Խնդրում ենք գրել առնվազն 2 նիշից բաղկացած անուն։");
+      setEditUserError(
+        tr(
+          "Խնդրում ենք գրել առնվազն 2 նիշից բաղկացած անուն։",
+          "Пожалуйста, введите имя (минимум 2 символа).",
+          "Please enter a name with at least 2 characters."
+        )
+      );
       return;
     }
 
     const trimmedPin = editUserNewPin.trim();
     if (trimmedPin && !/^\d{4}$/.test(trimmedPin)) {
-      setEditUserError("Նոր PIN կոդը պետք է կազմված լինի ճիշտ 4 թվանշանից։");
+      setEditUserError(
+        tr(
+          "Նոր PIN կոդը պետք է կազմված լինի ճիշտ 4 թվանշանից։",
+          "Новый PIN-код должен состоять ровно из 4 цифр.",
+          "The new PIN must be exactly 4 digits."
+        )
+      );
       return;
     }
 
@@ -592,17 +653,34 @@ export function AdminDashboardClient({
         return;
       }
       if (!res.ok) {
-        setEditUserError(data.error || "Չհաջողվեց պահպանել փոփոխությունները։");
+        setEditUserError(
+          translateApiMessage(data.error, locale) ||
+            tr(
+              "Չհաջողվեց պահպանել փոփոխությունները։",
+              "Не удалось сохранить изменения.",
+              "Failed to save changes."
+            )
+        );
         return;
       }
 
       setEditingUserTarget(null);
       setUserActionNotice(
-        `«${trimmedName}» օգտատիրոջ տվյալները հաջողությամբ թարմացվեցին նաև պրոֆիլում, հյուրերի ցանկում և QR անցագրերում։`
+        tr(
+          `«${trimmedName}» օգտատիրոջ տվյալները հաջողությամբ թարմացվեցին նաև պրոֆիլում, հյուրերի ցանկում և QR անցագրերում։`,
+          `Данные пользователя «${trimmedName}» обновлены в профиле, списках гостей и QR-пропусках.`,
+          `User "${trimmedName}" was updated across profile, guest lists, and QR passes.`
+        )
       );
       await refreshAll();
     } catch {
-      setEditUserError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+      setEditUserError(
+        tr(
+          "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+          "Ошибка соединения. Пожалуйста, попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setSavingUserEdit(false);
     }
@@ -638,7 +716,14 @@ export function AdminDashboardClient({
         return;
       }
       if (!res.ok) {
-        setDeleteUserError(data.error || "Չհաջողվեց ջնջել օգտատիրոջը։");
+        setDeleteUserError(
+          translateApiMessage(data.error, locale) ||
+            tr(
+              "Չհաջողվեց ջնջել օգտատիրոջը։",
+              "Не удалось удалить пользователя.",
+              "Failed to delete user."
+            )
+        );
         return;
       }
 
@@ -646,10 +731,22 @@ export function AdminDashboardClient({
         setSelectedUserProfileId(null);
       }
       setDeleteUserTarget(null);
-      setUserActionNotice(`«${deletedName}» օգտատերը հաջողությամբ հեռացվեց։`);
+      setUserActionNotice(
+        tr(
+          `«${deletedName}» օգտատերը հաջողությամբ հեռացվեց։`,
+          `Пользователь «${deletedName}» успешно удалён.`,
+          `User "${deletedName}" has been deleted.`
+        )
+      );
       await refreshAll();
     } catch {
-      setDeleteUserError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+      setDeleteUserError(
+        tr(
+          "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+          "Ошибка соединения. Пожалуйста, попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setDeletingUser(false);
     }
@@ -672,25 +769,27 @@ export function AdminDashboardClient({
       `"${String(val || "").replace(/"/g, '""')}"`;
 
     const headers = [
-      "Դեր",
-      "Անուն",
-      "Հեռախոսահամար",
-      "Էլ․ փոստ",
+      tr("Դեր", "Роль", "Role"),
+      tr("Անուն", "Имя", "Name"),
+      tr("Հեռախոսահամար", "Телефон", "Phone"),
+      tr("Էլ․ փոստ", "Эл. почта", "Email"),
       "Telegram",
-      "Ուղղություն",
-      "Ստեղծած միջոցառումներ (Հղում / PIN)",
-      "Մասնակցություններ",
-      "Գրանցման ամսաթիվ",
+      tr("Ուղղություն", "Направление", "Track"),
+      tr("Ստեղծած միջոցառումներ (Հղում / PIN)", "Созданные события (Ссылка / PIN)", "Organized Events (Link / PIN)"),
+      tr("Մասնակցություններ", "Участия", "Participations"),
+      tr("Գրանցման ամսաթիվ", "Дата регистрации", "Registered At"),
     ];
 
     const rows = filteredUsers.map((u) => {
       const roleLabel =
-        u.role === "organizer" ? "Կազմակերպիչ" : "Հյուր / Մասնակից";
+        u.role === "organizer"
+          ? tr("Կազմակերպիչ", "Организатор", "Organizer")
+          : tr("Հյուր / Մասնակից", "Гость / Участник", "Guest");
       const trackLabel =
         u.branch_track === "personal_celebrations"
-          ? "Անձնական տոներ"
+          ? tr("Անձնական տոներ", "Личные праздники", "Personal Celebrations")
           : u.branch_track === "events_slots"
-          ? "Միջոցառումներ"
+          ? tr("Միջոցառումներ", "Мероприятия", "Events")
           : "";
       const eventsText = u.events
         .map(
@@ -704,12 +803,12 @@ export function AdminDashboardClient({
         .map(
           (p) =>
             `${p.event_title} (#${p.order_code}${
-              p.table_number ? ` • ${p.table_number}` : ""
-            }${p.seat_number ? ` / ${p.seat_number}` : ""})`
+              p.table_number ? ` • ${localizeTableName(p.table_number, locale)}` : ""
+            }${p.seat_number ? ` / ${localizeSeatName(p.seat_number, locale)}` : ""})`
         )
         .join(" | ");
       const registeredAt = u.created_at
-        ? `${formatArmenianDate(u.created_at)} ${formatArmenianTime(u.created_at)}`
+        ? `${formatArmenianDate(u.created_at, locale)} ${formatArmenianTime(u.created_at)}`
         : "";
 
       return [
@@ -743,18 +842,24 @@ export function AdminDashboardClient({
   if (!authenticated) {
     return (
       <div className="min-h-screen bg-[#08090D] px-4 py-12 flex flex-col items-center justify-center">
-        <BrandMark />
-        <div className="mt-8 w-full max-w-md rounded-3xl border border-[#E89B54]/35 bg-[#121622] p-7 sm:p-8 shadow-2xl animate-fade-up">
+        <div className="flex w-full max-w-md items-center justify-between gap-2">
+          <BrandMark />
+          <LanguageSwitcher compact />
+        </div>
+        <div className="mt-7 w-full max-w-md rounded-3xl border border-[#E89B54]/35 bg-[#121622] p-7 sm:p-8 shadow-2xl animate-fade-up">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#E89B54]/45 bg-[#E89B54]/15 text-[#E89B54]">
             <KeyRound className="h-7 w-7" />
           </div>
 
           <h1 className="font-serif-armenian mt-5 text-[28px] font-bold text-white">
-            Կազմակերպչի մուտք
+            {tr("Ադմին մուտք", "Вход администратора", "Admin Access")}
           </h1>
           <p className="mt-2 text-[17px] text-slate-300">
-            Այս բաժինը պաշտպանված է։ Մուտքագրեք կազմակերպչի գաղտնաբառը կամ PIN
-            կոդը՝ հյուրերի ցանկը, վճարումները և QR սկաները բացելու համար։
+            {tr(
+              "Այս բաժինը պաշտպանված է։ Մուտքագրեք ադմինի գաղտնաբառը կամ PIN կոդը՝ հարթակի վահանակը բացելու համար։",
+              "Этот раздел защищён. Введите пароль или PIN-код администратора для входа в панель.",
+              "This section is protected. Enter the admin passcode or PIN to unlock the dashboard."
+            )}
           </p>
 
           <form onSubmit={handleUnlockSubmit} className="mt-6 space-y-4">
@@ -763,7 +868,7 @@ export function AdminDashboardClient({
                 htmlFor="admin-passcode"
                 className="block text-[16px] font-semibold text-slate-200"
               >
-                Մուտքի կոդ կամ գաղտնաբառ
+                {tr("Մուտքի կոդ կամ գաղտնաբառ", "Код доступа или пароль", "Passcode or Password")}
               </label>
               <input
                 id="admin-passcode"
@@ -773,7 +878,7 @@ export function AdminDashboardClient({
                 autoComplete="current-password"
                 value={passcodeInput}
                 onChange={(e) => setPasscodeInput(e.target.value)}
-                placeholder="Մուտքագրեք կազմակերպչի կոդը"
+                placeholder={tr("Մուտքագրեք մուտքի կոդը", "Введите код доступа", "Enter passcode")}
                 className="mt-2 min-h-[56px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[20px] tracking-widest text-white placeholder:tracking-normal placeholder:text-[17px] placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
               />
             </div>
@@ -790,7 +895,11 @@ export function AdminDashboardClient({
               className="btn-brand flex w-full items-center justify-center gap-2 cursor-pointer"
             >
               <Lock className="h-5 w-5" />
-              <span>{authLoading ? "Ստուգվում է..." : "Բացել վահանակը"}</span>
+              <span>
+                {authLoading
+                  ? tr("Ստուգվում է...", "Проверка...", "Verifying...")
+                  : tr("Բացել վահանակը", "Открыть панель", "Unlock Dashboard")}
+              </span>
             </button>
           </form>
 
@@ -799,7 +908,7 @@ export function AdminDashboardClient({
               href="/"
               className="text-[16px] font-medium text-slate-400 transition hover:text-white"
             >
-              ← Վերադառնալ գլխավոր էջ
+              ← {tr("Վերադառնալ գլխավոր էջ", "Вернуться на главную", "Back to Home")}
             </Link>
           </div>
         </div>
@@ -823,11 +932,14 @@ export function AdminDashboardClient({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
-                  Խմբագրել օգտատիրոջը
+                  {tr("Խմբագրել օգտատիրոջը", "Редактировать пользователя", "Edit User")}
                 </h3>
                 <p className="mt-1 text-[13.5px] text-slate-400">
-                  Փոփոխությունը անմիջապես կթարմացվի պրոֆիլում, հյուրերի ցանկում
-                  և QR անցագրերում։
+                  {tr(
+                    "Փոփոխությունը անմիջապես կթարմացվի պրոֆիլում, հյուրերի ցանկում և QR անցագրերում։",
+                    "Изменения сразу обновятся в профиле, списках гостей и QR-пропусках.",
+                    "Changes will immediately sync to their profile, guest lists, and QR passes."
+                  )}
                 </p>
               </div>
               <button
@@ -835,7 +947,7 @@ export function AdminDashboardClient({
                 disabled={savingUserEdit}
                 onClick={() => setEditingUserTarget(null)}
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
-                aria-label="Փակել"
+                aria-label={tr("Փակել", "Закрыть", "Close")}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -844,7 +956,7 @@ export function AdminDashboardClient({
             <div className="space-y-3.5">
               <div>
                 <label className="block text-[14.5px] font-semibold text-slate-200">
-                  Անուն Ազգանուն
+                  {tr("Անուն Ազգանուն", "Имя и фамилия", "Full Name")}
                 </label>
                 <input
                   type="text"
@@ -857,20 +969,24 @@ export function AdminDashboardClient({
 
               <div>
                 <label className="block text-[14.5px] font-semibold text-slate-200">
-                  Հեռախոսահամար կամ էլ․ փոստ
+                  {tr("Հեռախոսահամար կամ էլ․ փոստ", "Телефон или эл. почта", "Phone or Email")}
                 </label>
                 <input
                   type="text"
                   value={editUserContact}
                   onChange={(e) => setEditUserContact(e.target.value)}
-                  placeholder="+374 99 123456 կամ name@example.com"
+                  placeholder="+374 99 123456 / name@example.com"
                   className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16.5px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                 />
               </div>
 
               <div>
                 <label className="block text-[14.5px] font-semibold text-slate-200">
-                  Telegram (@username կամ Chat ID, ըստ ցանկության)
+                  {tr(
+                    "Telegram (@username կամ Chat ID, ըստ ցանկության)",
+                    "Telegram (@username или Chat ID, необязательно)",
+                    "Telegram (@username or Chat ID, optional)"
+                  )}
                 </label>
                 <input
                   type="text"
@@ -884,7 +1000,11 @@ export function AdminDashboardClient({
               {editingUserTarget.role === "organizer" && (
                 <div>
                   <label className="block text-[14.5px] font-semibold text-slate-200">
-                    Նոր 4-նիշ PIN կոդ (ըստ ցանկության)
+                    {tr(
+                      "Նոր 4-նիշ PIN կոդ (ըստ ցանկության)",
+                      "Новый 4-значный PIN (необязательно)",
+                      "New 4-Digit PIN (optional)"
+                    )}
                   </label>
                   <input
                     type="password"
@@ -896,7 +1016,11 @@ export function AdminDashboardClient({
                         e.target.value.replace(/\D/g, "").slice(0, 4)
                       )
                     }
-                    placeholder="Թողեք դատարկ, եթե չեք փոխում"
+                    placeholder={tr(
+                      "Թողեք դատարկ, եթե չեք փոխում",
+                      "Оставьте пустым, если не меняете",
+                      "Leave blank to keep current"
+                    )}
                     className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[17px] tracking-widest text-white placeholder:tracking-normal placeholder:text-[14px] placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                   />
                 </div>
@@ -916,7 +1040,7 @@ export function AdminDashboardClient({
                 onClick={() => setEditingUserTarget(null)}
                 className="btn-secondary-dark !min-h-[48px] px-4 !text-[15px] cursor-pointer"
               >
-                Չեղարկել
+                {tr("Չեղարկել", "Отмена", "Cancel")}
               </button>
               <button
                 type="submit"
@@ -924,7 +1048,11 @@ export function AdminDashboardClient({
                 className="btn-brand inline-flex !min-h-[48px] items-center justify-center gap-2 px-4 text-[15px] cursor-pointer"
               >
                 <Save className="h-4 w-4" />
-                <span>{savingUserEdit ? "Պահպանվում է..." : "Պահպանել"}</span>
+                <span>
+                  {savingUserEdit
+                    ? tr("Պահպանվում է...", "Сохранение...", "Saving...")
+                    : tr("Պահպանել", "Сохранить", "Save")}
+                </span>
               </button>
             </div>
           </form>
@@ -943,14 +1071,18 @@ export function AdminDashboardClient({
           >
             <div className="flex items-start justify-between gap-3">
               <h3 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
-                Ջնջե՞լ «{deleteUserTarget.name}» օգտատիրոջը
+                {tr(
+                  `Ջնջե՞լ «${deleteUserTarget.name}» օգտատիրոջը`,
+                  `Удалить пользователя «${deleteUserTarget.name}»?`,
+                  `Delete user "${deleteUserTarget.name}"?`
+                )}
               </h3>
               <button
                 type="button"
                 disabled={deletingUser}
                 onClick={() => setDeleteUserTarget(null)}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
-                aria-label="Փակել"
+                aria-label={tr("Փակել", "Закрыть", "Close")}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -958,8 +1090,16 @@ export function AdminDashboardClient({
 
             <p className="text-[15px] leading-relaxed text-slate-300">
               {deleteUserTarget.role === "organizer"
-                ? "Այս գործողությունը կհեռացնի կազմակերպչի հաշիվը համակարգից և հնարավոր չէ հետ վերադարձնել։"
-                : `Կջնջվեն այս հյուրի բոլոր ${deleteUserTarget.participations.length} գրանցումները և QR անցագրերը։`}
+                ? tr(
+                    "Այս գործողությունը կհեռացնի կազմակերպչի հաշիվը համակարգից և հնարավոր չէ հետ վերադարձնել։",
+                    "Это действие безвозвратно удалит аккаунт организатора из системы.",
+                    "This action will permanently remove the organizer account from the system."
+                  )
+                : tr(
+                    `Կջնջվեն այս հյուրի բոլոր ${deleteUserTarget.participations.length} գրանցումները և QR անցագրերը։`,
+                    `Будут удалены все записи (${deleteUserTarget.participations.length}) и QR-пропуска этого гостя.`,
+                    `All ${deleteUserTarget.participations.length} registration(s) and QR passes of this guest will be deleted.`
+                  )}
             </p>
 
             {deleteUserTarget.role === "organizer" &&
@@ -972,10 +1112,11 @@ export function AdminDashboardClient({
                     className="mt-1 h-4 w-4 accent-[#EF4444] cursor-pointer"
                   />
                   <span>
-                    Ջնջել նաև այս կազմակերպչի ստեղծած{" "}
-                    <strong>{deleteUserTarget.events.length}</strong>{" "}
-                    միջոցառում(ներ)ը և դրանց հյուրերի հայտերը (տեստային տվյալների
-                    լրիվ մաքրում)։
+                    {tr(
+                      `Ջնջել նաև այս կազմակերպչի ստեղծած ${deleteUserTarget.events.length} միջոցառում(ներ)ը և դրանց հյուրերի հայտերը (տեստային տվյալների լրիվ մաքրում)։`,
+                      `Также удалить ${deleteUserTarget.events.length} событий этого организатора и их записи гостей (полная очистка).`,
+                      `Also delete this organizer's ${deleteUserTarget.events.length} event(s) and their guest bookings (full cleanup).`
+                    )}
                   </span>
                 </label>
               )}
@@ -993,7 +1134,7 @@ export function AdminDashboardClient({
                 onClick={() => setDeleteUserTarget(null)}
                 className="btn-secondary-dark !min-h-[48px] px-4 !text-[15px] cursor-pointer"
               >
-                Չեղարկել
+                {tr("Չեղարկել", "Отмена", "Cancel")}
               </button>
               <button
                 type="button"
@@ -1002,7 +1143,11 @@ export function AdminDashboardClient({
                 className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl bg-[#EF4444] px-4 text-[15px] font-bold text-white transition hover:bg-[#DC2626] disabled:opacity-50 cursor-pointer"
               >
                 <Trash2 className="h-4 w-4" />
-                <span>{deletingUser ? "Ջնջվում է..." : "Այո, ջնջել"}</span>
+                <span>
+                  {deletingUser
+                    ? tr("Ջնջվում է...", "Удаление...", "Deleting...")
+                    : tr("Այո, ջնջել", "Да, удалить", "Yes, Delete")}
+                </span>
               </button>
             </div>
           </div>
@@ -1023,7 +1168,7 @@ export function AdminDashboardClient({
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3.5 min-w-0">
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DBA354]/45 bg-gradient-to-br from-[#F0C87C]/25 via-[#DAA04C]/15 to-[#0B0D13] text-[20px] font-extrabold text-[#F3D192]">
-                  {(selectedUserProfile.name || "Օ")
+                  {(selectedUserProfile.name || "U")
                     .trim()
                     .split(/\s+/)
                     .slice(0, 2)
@@ -1044,24 +1189,25 @@ export function AdminDashboardClient({
                       }`}
                     >
                       {selectedUserProfile.role === "organizer"
-                        ? "Կազմակերպիչ"
-                        : "Հյուր / Մասնակից"}
+                        ? tr("Կազմակերպիչ", "Организатор", "Organizer")
+                        : tr("Հյուր / Մասնակից", "Гость / Участник", "Guest")}
                     </span>
                     {selectedUserProfile.branch_track && (
                       <span className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 text-[12px] font-semibold text-slate-300">
                         {selectedUserProfile.branch_track ===
                         "personal_celebrations"
-                          ? "Անձնական տոներ"
-                          : "Միջոցառումներ"}
+                          ? tr("Անձնական տոներ", "Личные праздники", "Personal Celebrations")
+                          : tr("Միջոցառումներ", "Мероприятия", "Events")}
                       </span>
                     )}
                   </div>
                   <p className="text-[13px] text-slate-400">
-                    Գրանցվել է՝{" "}
+                    {tr("Գրանցվել է՝", "Зарегистрирован:", "Registered:")}{" "}
                     <span className="font-semibold text-slate-200">
                       {selectedUserProfile.created_at
                         ? `${formatArmenianDate(
-                            selectedUserProfile.created_at
+                            selectedUserProfile.created_at,
+                            locale
                           )} • ${formatArmenianTime(
                             selectedUserProfile.created_at
                           )}`
@@ -1076,32 +1222,36 @@ export function AdminDashboardClient({
                   type="button"
                   onClick={() => openEditUserModal(selectedUserProfile)}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3 text-[13.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/25 cursor-pointer"
-                  title="Խմբագրել օգտատիրոջը"
+                  title={tr("Խմբագրել օգտատիրոջը", "Редактировать", "Edit user")}
                 >
                   <Edit3 className="h-4 w-4" />
-                  <span className="hidden sm:inline">Խմբագրել</span>
+                  <span className="hidden sm:inline">
+                    {tr("Խմբագրել", "Изменить", "Edit")}
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => openDeleteUserModal(selectedUserProfile)}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/12 px-3 text-[13.5px] font-bold text-[#FCA5A5] hover:bg-[#EF4444]/22 cursor-pointer"
-                  title="Ջնջել օգտատիրոջը"
+                  title={tr("Ջնջել օգտատիրոջը", "Удалить", "Delete user")}
                 >
                   <Trash2 className="h-4 w-4" />
-                  <span className="hidden sm:inline">Ջնջել</span>
+                  <span className="hidden sm:inline">
+                    {tr("Ջնջել", "Удалить", "Delete")}
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedUserProfileId(null)}
                   className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
-                  aria-label="Փակել պրոֆիլը"
+                  aria-label={tr("Փակել պրոֆիլը", "Закрыть профиль", "Close profile")}
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
             </div>
 
-            {/* Կապի տվյալներ՝ զանգելու և պատճենելու կոճակներով */}
+            {/* Կապի տվյալներ */}
             {(() => {
               const modalPhone =
                 selectedUserProfile.phone ||
@@ -1113,7 +1263,7 @@ export function AdminDashboardClient({
               return (
                 <div className="rounded-2xl border border-white/10 bg-[#0B0D13]/90 p-4 space-y-3">
                   <p className="text-[12px] font-bold uppercase tracking-wider text-[#E8BA6B]">
-                    Կապի տվյալներ
+                    {tr("Կապի տվյալներ", "Контактные данные", "Contact Details")}
                   </p>
 
                   {modalPhone && (
@@ -1129,7 +1279,7 @@ export function AdminDashboardClient({
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#10B981]/15 px-3 text-[13px] font-bold text-[#6EE7B7] hover:bg-[#10B981]/25"
                           >
                             <Phone className="h-3.5 w-3.5" />
-                            <span>Զանգել</span>
+                            <span>{tr("Զանգել", "Позвонить", "Call")}</span>
                           </a>
                         )}
                         <button
@@ -1146,8 +1296,8 @@ export function AdminDashboardClient({
                           )}
                           <span>
                             {copiedUserKey === phoneCopyKey
-                              ? "Պատճենված է"
-                              : "Պատճենել"}
+                              ? tr("Պատճենված է", "Скопировано", "Copied")
+                              : tr("Պատճենել", "Копировать", "Copy")}
                           </span>
                         </button>
                       </div>
@@ -1166,7 +1316,7 @@ export function AdminDashboardClient({
                           className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-white/15 bg-[#121622] px-3 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
                         >
                           <Mail className="h-3.5 w-3.5 text-[#E8BA6B]" />
-                          <span>Գրել</span>
+                          <span>{tr("Գրել", "Написать", "Email")}</span>
                         </a>
                         <button
                           type="button"
@@ -1185,8 +1335,8 @@ export function AdminDashboardClient({
                           )}
                           <span>
                             {copiedUserKey === emailCopyKey
-                              ? "Պատճենված է"
-                              : "Պատճենել"}
+                              ? tr("Պատճենված է", "Скопировано", "Copied")
+                              : tr("Պատճենել", "Копировать", "Copy")}
                           </span>
                         </button>
                       </div>
@@ -1195,7 +1345,7 @@ export function AdminDashboardClient({
 
                   {selectedUserProfile.telegram_target && (
                     <p className="text-[14px] text-slate-300">
-                      Telegram՝{" "}
+                      Telegram:{" "}
                       <strong className="text-white">
                         {selectedUserProfile.telegram_target}
                       </strong>
@@ -1206,7 +1356,7 @@ export function AdminDashboardClient({
                     !selectedUserProfile.email &&
                     !selectedUserProfile.telegram_target && (
                       <p className="text-[14px] text-slate-400">
-                        Կապի տվյալ նշված չէ։
+                        {tr("Կապի տվյալ նշված չէ։", "Контакт не указан.", "No contact provided.")}
                       </p>
                     )}
                 </div>
@@ -1216,11 +1366,11 @@ export function AdminDashboardClient({
             {/* Կազմակերպած բոլոր միջոցառումները */}
             <div className="space-y-2.5">
               <p className="text-[13px] font-bold uppercase tracking-wider text-[#E8BA6B]">
-                Կազմակերպած միջոցառումներ ({selectedUserProfile.events.length})
+                {tr("Կազմակերպած միջոցառումներ", "Организованные события", "Organized Events")} ({selectedUserProfile.events.length})
               </p>
               {selectedUserProfile.events.length === 0 ? (
                 <p className="rounded-2xl border border-white/10 bg-[#0B0D13]/60 px-4 py-3 text-[14px] text-slate-400">
-                  Կազմակերպած միջոցառումներ չունի։
+                  {tr("Կազմակերպած միջոցառումներ չունի։", "Нет созданных событий.", "No organized events.")}
                 </p>
               ) : (
                 <div className="space-y-2.5">
@@ -1241,8 +1391,8 @@ export function AdminDashboardClient({
                             </p>
                             <p className="text-[13px] text-slate-400">
                               {ev.mode === "invitation"
-                                ? "Հրավիրատոմս"
-                                : "Միջոցառում / Սլոթ"}{" "}
+                                ? tr("Հրավիրատոմս", "Приглашение", "Invitation")
+                                : tr("Միջոցառում / Սլոթ", "Мероприятие / Слот", "Event / Slot")}{" "}
                               • /e/{ev.slug}
                             </p>
                           </div>
@@ -1252,7 +1402,7 @@ export function AdminDashboardClient({
                             className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
-                            <span>Բացել</span>
+                            <span>{tr("Բացել", "Открыть", "Open")}</span>
                           </Link>
                         </div>
 
@@ -1274,8 +1424,8 @@ export function AdminDashboardClient({
                             )}
                             <span>
                               {copiedUserKey === guestKey
-                                ? "Պատճենված է"
-                                : "Հյուրերի հղում"}
+                                ? tr("Պատճենված է", "Скопировано", "Copied")
+                                : tr("Հյուրերի հղում", "Ссылка для гостей", "Guest Link")}
                             </span>
                           </button>
 
@@ -1285,7 +1435,7 @@ export function AdminDashboardClient({
                             className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
                           >
                             <KeyRound className="h-3.5 w-3.5 text-[#E8BA6B]" />
-                            <span>Կառավարել</span>
+                            <span>{tr("Կառավարել", "Управлять", "Manage")}</span>
                           </Link>
 
                           <button
@@ -1305,8 +1455,8 @@ export function AdminDashboardClient({
                             )}
                             <span>
                               {copiedUserKey === manageKey
-                                ? "Պատճենված է"
-                                : "Պատճենել գաղտնի հղումը"}
+                                ? tr("Պատճենված է", "Скопировано", "Copied")
+                                : tr("Պատճենել գաղտնի հղումը", "Копировать Magic Link", "Copy Magic Link")}
                             </span>
                           </button>
 
@@ -1320,8 +1470,8 @@ export function AdminDashboardClient({
                             >
                               <span>
                                 {copiedUserKey === pinKey
-                                  ? "PIN պատճենված է"
-                                  : `PIN՝ ${ev.manage_pin}`}
+                                  ? tr("PIN պատճենված է", "PIN скопирован", "PIN copied")
+                                  : `PIN: ${ev.manage_pin}`}
                               </span>
                             </button>
                           )}
@@ -1336,11 +1486,11 @@ export function AdminDashboardClient({
             {/* Բոլոր մասնակցությունները */}
             <div className="space-y-2.5">
               <p className="text-[13px] font-bold uppercase tracking-wider text-[#34D399]">
-                Մասնակցություններ ({selectedUserProfile.participations.length})
+                {tr("Մասնակցություններ", "Участия", "Participations")} ({selectedUserProfile.participations.length})
               </p>
               {selectedUserProfile.participations.length === 0 ? (
                 <p className="rounded-2xl border border-white/10 bg-[#0B0D13]/60 px-4 py-3 text-[14px] text-slate-400">
-                  Մասնակցություններ չունի։
+                  {tr("Մասնակցություններ չունի։", "Нет участий.", "No participations.")}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1359,21 +1509,23 @@ export function AdminDashboardClient({
                           </span>
                           {p.table_number && (
                             <span>
-                              • {p.table_number}
-                              {p.seat_number ? ` / ${p.seat_number}` : ""}
+                              • {localizeTableName(p.table_number, locale)}
+                              {p.seat_number
+                                ? ` / ${localizeSeatName(p.seat_number, locale)}`
+                                : ""}
                             </span>
                           )}
                           <span>
                             •{" "}
                             {p.rsvp_status === "declined"
-                              ? "Չի կարող գալ"
+                              ? tr("Չի կարող գալ", "Не придёт", "Declined")
                               : p.pass_status === "used"
-                              ? "Մուտք է գործել"
+                              ? tr("Մուտք է գործել", "Вошёл", "Checked In")
                               : p.payment_status === "pending"
-                              ? "Սպասում է վճարման"
+                              ? tr("Սպասում է վճարման", "Ожидает оплаты", "Pending Payment")
                               : p.payment_status === "rejected"
-                              ? "Մերժված"
-                              : "Հաստատված"}
+                              ? tr("Մերժված", "Отклонён", "Rejected")
+                              : tr("Հաստատված", "Подтверждён", "Confirmed")}
                           </span>
                         </div>
                       </div>
@@ -1385,7 +1537,7 @@ export function AdminDashboardClient({
                           className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-3 py-1.5 text-[13px] font-semibold text-slate-200 hover:border-[#E8BA6B]"
                         >
                           <QrCode className="h-3.5 w-3.5 text-[#E8BA6B]" />
-                          <span>Բացել QR</span>
+                          <span>{tr("Բացել QR", "Открыть QR", "Open QR")}</span>
                         </Link>
                       )}
                     </div>
@@ -1409,7 +1561,7 @@ export function AdminDashboardClient({
           >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-[20px] font-bold text-white">
-                Վճարման կտրոն
+                {tr("Վճարման կտրոն", "Чек об оплате", "Payment Receipt")}
               </h3>
               <button
                 type="button"
@@ -1426,13 +1578,17 @@ export function AdminDashboardClient({
                 rel="noopener noreferrer"
                 className="btn-brand flex w-full items-center justify-center"
               >
-                Բացել փաստաթուղթը նոր պատուհանում
+                {tr(
+                  "Բացել փաստաթուղթը նոր պատուհանում",
+                  "Открыть документ в новом окне",
+                  "Open Document in New Tab"
+                )}
               </a>
             ) : (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
                 src={receiptModalUrl}
-                alt="Վճարման կտրոն"
+                alt={tr("Վճարման կտրոն", "Чек об оплате", "Payment receipt")}
                 className="max-h-[70vh] w-full rounded-2xl object-contain bg-black/40"
               />
             )}
@@ -1445,12 +1601,13 @@ export function AdminDashboardClient({
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-6 sm:py-3.5">
           <BrandMark />
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            <LanguageSwitcher compact />
             <button
               type="button"
               onClick={refreshAll}
               disabled={refreshing}
               className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E89B54] cursor-pointer"
-              title="Թարմացնել տվյալները"
+              title={tr("Թարմացնել տվյալները", "Обновить данные", "Refresh data")}
             >
               <RefreshCw
                 className={`h-4 w-4 sm:h-5 sm:w-5 ${refreshing ? "animate-spin" : ""}`}
@@ -1460,16 +1617,16 @@ export function AdminDashboardClient({
               href="/"
               className="hidden sm:inline-flex min-h-[44px] items-center rounded-xl border border-white/15 bg-[#121622] px-4 text-[15px] font-medium text-slate-200 hover:border-[#E89B54]"
             >
-              Գլխավոր էջ
+              {tr("Գլխավոր էջ", "Главная", "Home")}
             </Link>
             <button
               type="button"
               onClick={handleSignOut}
               className="inline-flex h-9 sm:h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-3 sm:px-4 text-[13.5px] sm:text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
-              title="Փակել վահանակը և դուրս գալ"
+              title={tr("Փակել վահանակը և դուրս գալ", "Выйти из панели", "Sign out")}
             >
               <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Ելք</span>
+              <span className="hidden sm:inline">{tr("Ելք", "Выход", "Sign Out")}</span>
             </button>
           </div>
         </div>
@@ -1480,11 +1637,14 @@ export function AdminDashboardClient({
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-serif-armenian text-[28px] font-bold text-white sm:text-[34px]">
-              Կազմակերպչի վահանակ
+              {tr("Ադմինի վահանակ", "Панель администратора", "Admin Dashboard")}
             </h1>
             <p className="mt-1 text-[17px] text-slate-300">
-              Ստեղծեք հրավիրատոմսեր, նշանակեք սեղաններ, հաստատեք վճարումները և
-              ստուգեք մուտքի QR անցագրերը։
+              {tr(
+                "Ստեղծեք հրավիրատոմսեր, կառավարեք օգտատերերին, նշանակեք սեղաններ, հաստատեք վճարումները և ստուգեք QR անցագրերը։",
+                "Создавайте события, управляйте пользователями, назначайте столы, подтверждайте оплаты и проверяйте QR-пропуска.",
+                "Create events, manage users, assign tables, approve payments, and verify QR passes."
+              )}
             </p>
           </div>
 
@@ -1497,7 +1657,9 @@ export function AdminDashboardClient({
               }`}
             >
               <ShieldCheck className="h-4 w-4" />
-              {supabaseEnabled ? "Ամպային բազա՝ միացված" : "Տեղային պահոց"}
+              {supabaseEnabled
+                ? tr("Ամպային բազա՝ միացված", "Облачная БД: подключена", "Cloud DB: Connected")
+                : tr("Տեղային պահոց", "Локальное хранилище", "Local Storage")}
             </span>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${
@@ -1507,8 +1669,8 @@ export function AdminDashboardClient({
               }`}
             >
               {telegramEnabled
-                ? "Telegram ծանուցումներ՝ միացված"
-                : "Telegram՝ կարգավորված չէ"}
+                ? tr("Telegram ծանուցումներ՝ միացված", "Telegram: подключён", "Telegram: Connected")
+                : tr("Telegram՝ կարգավորված չէ", "Telegram: не настроен", "Telegram: Not Configured")}
             </span>
           </div>
         </div>
@@ -1525,7 +1687,7 @@ export function AdminDashboardClient({
             }`}
           >
             <Calendar className="h-5 w-5 shrink-0" />
-            <span>Իրադարձություններ</span>
+            <span>{tr("Իրադարձություններ", "Мероприятия", "Events")}</span>
           </button>
 
           <button
@@ -1538,7 +1700,7 @@ export function AdminDashboardClient({
             }`}
           >
             <Users className="h-5 w-5 shrink-0" />
-            <span>Հյուրեր և Սեղաններ</span>
+            <span>{tr("Հյուրեր և Սեղաններ", "Гости и столы", "Guests & Tables")}</span>
             {stats.pendingPayments > 0 && (
               <span className="rounded-full bg-[#090A0E]/85 px-2.5 py-0.5 text-[13px] font-extrabold text-[#F3D192]">
                 {stats.pendingPayments}
@@ -1556,7 +1718,7 @@ export function AdminDashboardClient({
             }`}
           >
             <UserCheck className="h-5 w-5 shrink-0" />
-            <span>Օգտատերեր</span>
+            <span>{tr("Օգտատերեր", "Пользователи", "Users")}</span>
             <span
               className={`rounded-full px-2.5 py-0.5 text-[13px] font-extrabold ${
                 activeTab === "users"
@@ -1578,7 +1740,7 @@ export function AdminDashboardClient({
             }`}
           >
             <ScanLine className="h-5 w-5 shrink-0" />
-            <span>Մուտքի Ստուգում (QR)</span>
+            <span>{tr("Մուտքի Ստուգում (QR)", "QR-проверка", "QR Check-in")}</span>
           </button>
         </div>
 
@@ -1587,7 +1749,7 @@ export function AdminDashboardClient({
           <div className="space-y-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-[22px] font-bold text-white">
-                Իրադարձություններ ({events.length})
+                {tr("Իրադարձություններ", "Мероприятия", "Events")} ({events.length})
               </h2>
               <button
                 type="button"
@@ -1597,8 +1759,12 @@ export function AdminDashboardClient({
                 <Plus className="h-5 w-5" />
                 <span>
                   {showCreateForm
-                    ? "Փակել ձևաթուղթը"
-                    : "Ստեղծել նոր հրավեր / միջոցառում"}
+                    ? tr("Փակել ձևաթուղթը", "Закрыть форму", "Close Form")
+                    : tr(
+                        "Ստեղծել նոր հրավեր / միջոցառում",
+                        "Создать приглашение / событие",
+                        "Create Invite / Event"
+                      )}
                 </span>
               </button>
             </div>
@@ -1611,10 +1777,18 @@ export function AdminDashboardClient({
               >
                 <div>
                   <h3 className="font-serif-armenian text-[24px] font-bold text-white">
-                    Նոր հրավիրատոմս կամ միջոցառում
+                    {tr(
+                      "Նոր հրավիրատոմս կամ միջոցառում",
+                      "Новое приглашение или мероприятие",
+                      "New Invitation or Event"
+                    )}
                   </h3>
                   <p className="mt-1 text-[16px] text-slate-300">
-                    Ընտրեք ռեժիմը և լրացրեք հիմնական տվյալները 2 րոպեում։
+                    {tr(
+                      "Ընտրեք ռեժիմը և լրացրեք հիմնական տվյալները 2 րոպեում։",
+                      "Выберите формат и заполните основные данные за 2 минуты.",
+                      "Select the mode and fill in the main details in 2 minutes."
+                    )}
                   </p>
                 </div>
 
@@ -1635,10 +1809,14 @@ export function AdminDashboardClient({
                     <Sparkles className="h-6 w-6 shrink-0" />
                     <div>
                       <p className="text-[18px] font-bold">
-                        Անձնական հրավիրատոմս
+                        {tr("Անձնական հրավիրատոմս", "Личное приглашение", "Personal Invitation")}
                       </p>
                       <p className="text-[14px] opacity-85">
-                        Հարսանիք, կնունք, ծնունդ • Միշտ փակ (միայն հղումով)
+                        {tr(
+                          "Հարսանիք, կնունք, ծնունդ • Միշտ փակ (միայն հղումով)",
+                          "Свадьба, крестины, ДР • Всегда закрыто (по ссылке)",
+                          "Wedding, baptism, birthday • Always private"
+                        )}
                       </p>
                     </div>
                   </button>
@@ -1655,10 +1833,14 @@ export function AdminDashboardClient({
                     <Ticket className="h-6 w-6 shrink-0" />
                     <div>
                       <p className="text-[18px] font-bold">
-                        Միջոցառում / Ժամային սլոթ
+                        {tr("Միջոցառում / Ժամային սլոթ", "Мероприятие / Слоты", "Event / Time Slot")}
                       </p>
                       <p className="text-[14px] opacity-85">
-                        Վորքշոփ, երեկո, տեղերի ամրագրում և վճարում
+                        {tr(
+                          "Վորքշոփ, երեկո, տեղերի ամրագրում և վճարում",
+                          "Воркшоп, вечер, бронирование мест и оплата",
+                          "Workshop, show, seat reservation & payment"
+                        )}
                       </p>
                     </div>
                   </button>
@@ -1667,10 +1849,10 @@ export function AdminDashboardClient({
                 {/* Թեմատիկ ոճի ընտրություն */}
                 <div className="space-y-2.5">
                   <label className="block text-[16px] font-semibold text-slate-200">
-                    Հրավիրատոմսի թեմատիկ ոճը
+                    {tr("Հրավիրատոմսի թեմատիկ ոճը", "Стиль оформления", "Visual Theme")}
                   </label>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    {EVENT_THEME_LIST.map((t) => (
+                    {localizedThemes.map((t) => (
                       <button
                         key={t.id}
                         type="button"
@@ -1689,7 +1871,7 @@ export function AdminDashboardClient({
                             color: t.swatchText,
                           }}
                         >
-                          Աա
+                          {tr("Աա", "Аа", "Aa")}
                         </span>
                         <span className="text-[15px] font-bold text-white">
                           {t.name}
@@ -1703,7 +1885,7 @@ export function AdminDashboardClient({
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label className="block text-[16px] font-semibold text-slate-200">
-                      Անվանումը
+                      {tr("Անվանումը", "Название", "Title")}
                     </label>
                     <input
                       type="text"
@@ -1712,8 +1894,16 @@ export function AdminDashboardClient({
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder={
                         newMode === "invitation"
-                          ? "Օրինակ՝ Դավիթի և Մարիամի Հարսանիք"
-                          : "Օրինակ՝ Գինու համտեսի երեկո"
+                          ? tr(
+                              "Օրինակ՝ Դավիթի և Մարիամի Հարսանիք",
+                              "Например: Свадьба Давида и Мариам",
+                              "e.g. Davit & Mariam's Wedding"
+                            )
+                          : tr(
+                              "Օրինակ՝ Գինու համտեսի երեկո",
+                              "Например: Вечер дегустации вина",
+                              "e.g. Wine Tasting Evening"
+                            )
                       }
                       className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
                     />
@@ -1721,7 +1911,7 @@ export function AdminDashboardClient({
 
                   <div>
                     <label className="block text-[16px] font-semibold text-slate-200">
-                      Ամսաթիվ և ժամ
+                      {tr("Ամսաթիվ և ժամ", "Дата и время", "Date & Time")}
                     </label>
                     <input
                       type="datetime-local"
@@ -1734,7 +1924,7 @@ export function AdminDashboardClient({
 
                   <div>
                     <label className="block text-[16px] font-semibold text-slate-200">
-                      Տեղերի ընդհանուր քանակ
+                      {tr("Տեղերի ընդհանուր քանակ", "Общее кол-во мест", "Total Capacity")}
                     </label>
                     <input
                       type="text"
@@ -1754,7 +1944,7 @@ export function AdminDashboardClient({
 
                   <div>
                     <label className="block text-[16px] font-semibold text-slate-200">
-                      Վայրը / Հասցեն
+                      {tr("Վայրը / Հասցեն", "Место / Адрес", "Venue / Address")}
                     </label>
                     <div className="mt-1.5">
                       <VenueAutocompleteInput
@@ -1764,49 +1954,60 @@ export function AdminDashboardClient({
                         onSelectMapUrl={(url) => {
                           if (!mapUrl.trim()) setMapUrl(url);
                         }}
-                        placeholder="Որոնեք սրահ կամ հասցե (օր․՝ Դվին Հոլլ, Պարոնյան 40)..."
+                        placeholder={tr(
+                          "Որոնեք սրահ կամ հասցե (օր․՝ Դվին Հոլլ, Պարոնյան 40)...",
+                          "Найдите зал или адрес (например, Dvin Hall, Ереван)...",
+                          "Search venue or address (e.g. Dvin Hall, Yerevan)..."
+                        )}
                       />
                     </div>
                   </div>
 
                   <div>
                     <label className="block text-[16px] font-semibold text-slate-200">
-                      Քարտեզի հղում (ըստ ցանկության)
+                      {tr("Քարտեզի հղում (ըստ ցանկության)", "Ссылка на карту (необязательно)", "Map Link (optional)")}
                     </label>
                     <input
                       type="url"
                       value={mapUrl}
                       onChange={(e) => setMapUrl(e.target.value)}
-                      placeholder="Քարտեզի հղումը (ըստ ցանկության)"
+                      placeholder="https://maps.google.com/..."
                       className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
                     <label className="block text-[16px] font-semibold text-slate-200">
-                      Նկարագրություն / Ջերմ ուղերձ հյուրերին
+                      {tr("Նկարագրություն / Ջերմ ուղերձ հյուրերին", "Описание / Приветствие для гостей", "Description / Welcome Message")}
                     </label>
                     <textarea
                       rows={3}
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Գրեք հրավերի տեքստը կամ միջոցառման մանրամասները..."
+                      placeholder={tr(
+                        "Գրեք հրավերի տեքստը կամ միջոցառման մանրամասները...",
+                        "Напишите текст приглашения или детали мероприятия...",
+                        "Write your invitation message or event details..."
+                      )}
                       className="mt-1.5 w-full rounded-2xl border border-white/15 bg-[#0B0D13] p-4 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
                     />
                   </div>
                 </div>
 
-                {/* Ռեժիմ Ա՝ Ժամանակացույց (Եկեղեցի, Սրահ) */}
+                {/* Ռեժիմ Ա՝ Ժամանակացույց */}
                 {newMode === "invitation" && (
                   <div className="space-y-3 rounded-2xl border border-white/10 bg-[#0B0D13]/70 p-4 sm:p-5">
                     <div className="flex items-center justify-between">
                       <div>
                         <p className="text-[17px] font-bold text-white">
-                          Օրվա ժամանակացույց (ըստ ցանկության)
+                          {tr("Օրվա ժամանակացույց (ըստ ցանկության)", "Программа дня (необязательно)", "Event Schedule (optional)")}
                         </p>
                         <p className="text-[14px] text-slate-400">
-                          Օրինակ՝ Եկեղեցի և Սրահ՝ յուրաքանչյուրն իր քարտեզի
-                          կոճակով
+                          {tr(
+                            "Օրինակ՝ Եկեղեցի և Սրահ՝ յուրաքանչյուրն իր քարտեզի կոճակով",
+                            "Например: Церковь и Зал — у каждого своя кнопка карты",
+                            "e.g. Church and Banquet Hall — each with its own map link"
+                          )}
                         </p>
                       </div>
                       <button
@@ -1819,7 +2020,7 @@ export function AdminDashboardClient({
                         }
                         className="rounded-xl border border-[#E89B54]/50 px-3.5 py-2 text-[15px] font-semibold text-[#E89B54] hover:bg-[#E89B54]/10 cursor-pointer"
                       >
-                        + Ավելացնել կետ
+                        {tr("+ Ավելացնել կետ", "+ Добавить пункт", "+ Add Item")}
                       </button>
                     </div>
 
@@ -1847,7 +2048,7 @@ export function AdminDashboardClient({
                             next[idx] = { ...next[idx], title: e.target.value };
                             setScheduleDrafts(next);
                           }}
-                          placeholder="Եկեղեցի կամ Սրահ"
+                          placeholder={tr("Եկեղեցի կամ Սրահ", "Церковь или Зал", "Church or Hall")}
                           className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-4"
                         />
                         <input
@@ -1861,7 +2062,7 @@ export function AdminDashboardClient({
                             };
                             setScheduleDrafts(next);
                           }}
-                          placeholder="Վայրի հասցեն"
+                          placeholder={tr("Վայրի հասցեն", "Адрес места", "Venue address")}
                           className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-5"
                         />
                         <button
@@ -1886,15 +2087,18 @@ export function AdminDashboardClient({
                     <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#121622] px-4 py-3 text-[15px] text-slate-300">
                       <Lock className="h-4 w-4 shrink-0 text-[#E89B54]" />
                       <span>
-                        Իրադարձությունը հասանելի է միայն իր եզակի հղումով և չի
-                        ցուցադրվում գլխավոր էջի ցանկում։
+                        {tr(
+                          "Իրադարձությունը հասանելի է միայն իր եզակի հղումով և չի ցուցադրվում գլխավոր էջի ցանկում։",
+                          "По умолчанию мероприятие доступно только по прямой ссылке.",
+                          "By default, this event is private and accessible only via its direct link."
+                        )}
                       </span>
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
                         <label className="block text-[16px] font-semibold text-slate-200">
-                          Մասնակցության արժեք (֏, 0 = անվճար)
+                          {tr("Մասնակցության արժեք (֏, 0 = անվճար)", "Стоимость (AMD, 0 = бесплатно)", "Price (AMD, 0 = free)")}
                         </label>
                         <input
                           type="text"
@@ -1907,14 +2111,14 @@ export function AdminDashboardClient({
                             });
                             setPriceAmd(clean ? Number(clean) : 0);
                           }}
-                          placeholder="0 (Անվճար)"
+                          placeholder={tr("0 (Անվճար)", "0 (Бесплатно)", "0 (Free)")}
                           className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#121622] px-4 text-[18px] text-white focus:border-[#E89B54] focus:outline-none"
                         />
                       </div>
 
                       <div>
                         <label className="block text-[16px] font-semibold text-slate-200">
-                          Սպասարկման վճար (֏, ըստ ցանկության)
+                          {tr("Սպասարկման վճար (֏, ըստ ցանկության)", "Сервисный сбор (AMD, необязательно)", "Service Fee (AMD, optional)")}
                         </label>
                         <input
                           type="text"
@@ -1934,13 +2138,17 @@ export function AdminDashboardClient({
 
                       <div className="sm:col-span-2">
                         <label className="block text-[16px] font-semibold text-slate-200">
-                          Վճարման տվյալներ (Idram կամ բանկային քարտ)
+                          {tr("Վճարման տվյալներ (Idram կամ բանկային քարտ)", "Реквизиты оплаты (Idram или карта)", "Payment Details (Idram or Card)")}
                         </label>
                         <textarea
                           rows={2}
                           value={paymentDetails}
                           onChange={(e) => setPaymentDetails(e.target.value)}
-                          placeholder="Օրինակ՝ Իդրամ՝ 104829510 կամ քարտի համարը և ստացողի անունը"
+                          placeholder={tr(
+                            "Օրինակ՝ Իդրամ՝ 104829510 կամ քարտի համարը և ստացողի անունը",
+                            "Например: Idram 104829510 или номер карты и получатель",
+                            "e.g. Idram 104829510 or card number and recipient"
+                          )}
                           className="mt-1.5 w-full rounded-2xl border border-white/15 bg-[#121622] p-3.5 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
                         />
                       </div>
@@ -1951,11 +2159,14 @@ export function AdminDashboardClient({
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <p className="text-[17px] font-bold text-white">
-                            Ժամային սլոթեր (ըստ անհրաժեշտության)
+                            {tr("Ժամային սլոթեր (ըստ անհրաժեշտության)", "Временные слоты (необязательно)", "Time Slots (optional)")}
                           </p>
                           <p className="text-[14px] text-slate-400">
-                            Օրինակ՝ 18:00 - 19:30 (12 տեղ), 20:00 - 21:30 (12
-                            տեղ)
+                            {tr(
+                              "Օրինակ՝ 18:00 - 19:30 (12 տեղ), 20:00 - 21:30 (12 տեղ)",
+                              "Например: 18:00 - 19:30 (12 мест), 20:00 - 21:30 (12 мест)",
+                              "e.g. 18:00 - 19:30 (12 seats), 20:00 - 21:30 (12 seats)"
+                            )}
                           </p>
                         </div>
                         <button
@@ -1968,7 +2179,7 @@ export function AdminDashboardClient({
                           }
                           className="rounded-xl border border-[#E89B54]/50 px-3.5 py-2 text-[15px] font-semibold text-[#E89B54] hover:bg-[#E89B54]/10 cursor-pointer"
                         >
-                          + Ավելացնել սլոթ
+                          {tr("+ Ավելացնել սլոթ", "+ Добавить слот", "+ Add Slot")}
                         </button>
                       </div>
 
@@ -1988,7 +2199,7 @@ export function AdminDashboardClient({
                               };
                               setSlotDrafts(next);
                             }}
-                            placeholder="Օր․՝ 18:00 - 19:30"
+                            placeholder="18:00 - 19:30"
                             className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-7"
                           />
                           <input
@@ -2007,7 +2218,7 @@ export function AdminDashboardClient({
                               };
                               setSlotDrafts(next);
                             }}
-                            placeholder="Տեղերի քանակ"
+                            placeholder={tr("Տեղերի քանակ", "Кол-во мест", "Seats")}
                             className="min-h-[48px] rounded-xl border border-white/15 bg-[#121622] px-3 text-[16px] text-white sm:col-span-4"
                           />
                           <button
@@ -2040,17 +2251,17 @@ export function AdminDashboardClient({
                     className="btn-brand px-8 cursor-pointer"
                   >
                     {creating
-                      ? "Ստեղծվում է..."
+                      ? tr("Ստեղծվում է...", "Создание...", "Creating...")
                       : newMode === "invitation"
-                      ? "Ստեղծել հրավիրատոմսը"
-                      : "Ստեղծել միջոցառումը"}
+                      ? tr("Ստեղծել հրավիրատոմսը", "Создать приглашение", "Create Invitation")
+                      : tr("Ստեղծել միջոցառումը", "Создать мероприятие", "Create Event")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowCreateForm(false)}
                     className="btn-secondary-dark px-6 cursor-pointer"
                   >
-                    Չեղարկել
+                    {tr("Չեղարկել", "Отмена", "Cancel")}
                   </button>
                 </div>
               </form>
@@ -2073,8 +2284,8 @@ export function AdminDashboardClient({
                         }`}
                       >
                         {ev.mode === "invitation"
-                          ? "Հրավիրատոմս"
-                          : "Միջոցառում / Սլոթ"}
+                          ? tr("Հրավիրատոմս", "Приглашение", "Invitation")
+                          : tr("Միջոցառում / Սլոթ", "Мероприятие / Слот", "Event / Slot")}
                       </span>
 
                       <span
@@ -2087,12 +2298,12 @@ export function AdminDashboardClient({
                         {ev.is_public ? (
                           <>
                             <Globe className="h-3.5 w-3.5" />
-                            Հանրային
+                            {tr("Հանրային", "Публичное", "Public")}
                           </>
                         ) : (
                           <>
                             <Lock className="h-3.5 w-3.5" />
-                            Փակ (միայն հղումով)
+                            {tr("Փակ (միայն հղումով)", "Закрытое (по ссылке)", "Private (link only)")}
                           </>
                         )}
                       </span>
@@ -2106,7 +2317,7 @@ export function AdminDashboardClient({
                       <p className="flex items-center gap-2">
                         <Calendar className="h-4 w-4 text-[#E89B54]" />
                         <span>
-                          {formatArmenianDate(ev.event_date)} •{" "}
+                          {formatArmenianDate(ev.event_date, locale)} •{" "}
                           {formatArmenianTime(ev.event_date)}
                         </span>
                       </p>
@@ -2118,7 +2329,7 @@ export function AdminDashboardClient({
 
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#0B0D13]/80 px-4 py-3 text-[15px]">
                       <span className="text-slate-300">
-                        Ամրագրված՝{" "}
+                        {tr("Ամրագրված՝", "Забронировано:", "Reserved:")}{" "}
                         <strong className="text-white">
                           {ev.reserved_count}
                         </strong>{" "}
@@ -2126,8 +2337,8 @@ export function AdminDashboardClient({
                       </span>
                       <span className="font-bold text-[#E89B54]">
                         {ev.mode === "invitation"
-                          ? "Անվճար"
-                          : formatAmd(ev.price_amd)}
+                          ? tr("Անվճար", "Бесплатно", "Free")
+                          : formatAmd(ev.price_amd, locale)}
                       </span>
                     </div>
                   </div>
@@ -2142,12 +2353,12 @@ export function AdminDashboardClient({
                       {copiedEventId === ev.id ? (
                         <>
                           <Check className="h-5 w-5" />
-                          <span>Հղումը պատճենված է</span>
+                          <span>{tr("Հղումը պատճենված է", "Скопировано", "Link Copied")}</span>
                         </>
                       ) : (
                         <>
                           <Copy className="h-5 w-5" />
-                          <span>Պատճենել հղումը</span>
+                          <span>{tr("Պատճենել հղումը", "Копировать ссылку", "Copy Link")}</span>
                         </>
                       )}
                     </button>
@@ -2156,27 +2367,27 @@ export function AdminDashboardClient({
                       href={`/e/${ev.slug}`}
                       target="_blank"
                       className="btn-secondary-dark inline-flex items-center justify-center gap-1.5 px-4 text-[16px]"
-                      title="Բացել հրավերի էջը"
+                      title={tr("Բացել հրավերի էջը", "Открыть страницу", "Open event page")}
                     >
                       <ExternalLink className="h-5 w-5" />
-                      <span>Բացել</span>
+                      <span>{tr("Բացել", "Открыть", "Open")}</span>
                     </Link>
 
                     <button
                       type="button"
                       onClick={() => handleCopyManageLink(ev)}
                       className="btn-secondary-dark inline-flex items-center justify-center gap-1.5 px-3.5 text-[15px] cursor-pointer"
-                      title="Պատճենել տանտիրոջ գաղտնի կառավարման հղումը"
+                      title={tr("Պատճենել գաղտնի կառավարման հղումը", "Копировать Magic Link", "Copy Magic Link")}
                     >
                       {copiedManageId === ev.id ? (
                         <>
                           <Check className="h-4 w-4 text-[#10B981]" />
-                          <span>Պատճենված է</span>
+                          <span>{tr("Պատճենված է", "Скопировано", "Copied")}</span>
                         </>
                       ) : (
                         <>
                           <KeyRound className="h-4 w-4 text-[#E89B54]" />
-                          <span>Գաղտնի հղում</span>
+                          <span>{tr("Գաղտնի հղում", "Magic Link", "Magic Link")}</span>
                         </>
                       )}
                     </button>
@@ -2188,7 +2399,7 @@ export function AdminDashboardClient({
                         setActiveTab("guests");
                       }}
                       className="btn-secondary-dark inline-flex items-center justify-center px-3.5 cursor-pointer"
-                      title="Տեսնել հյուրերին"
+                      title={tr("Տեսնել հյուրերին", "Показать гостей", "View guests")}
                     >
                       <Users className="h-5 w-5 text-[#E89B54]" />
                     </button>
@@ -2198,7 +2409,7 @@ export function AdminDashboardClient({
                         type="button"
                         onClick={() => handleDeleteEvent(ev.id)}
                         className="flex min-h-[52px] w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#0B0D13] text-slate-400 hover:border-[#EF4444]/60 hover:text-[#EF4444] cursor-pointer"
-                        title="Հեռացնել"
+                        title={tr("Հեռացնել", "Удалить", "Delete")}
                       >
                         <Trash2 className="h-5 w-5" />
                       </button>
@@ -2216,25 +2427,33 @@ export function AdminDashboardClient({
             {/* Ընդհանուր վիճակագրություն */}
             <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
               <div className="rounded-2xl border border-white/10 bg-[#121622] p-5">
-                <p className="text-[14px] text-slate-400">Հաստատված հյուրեր</p>
+                <p className="text-[14px] text-slate-400">
+                  {tr("Հաստատված հյուրեր", "Подтверждено гостей", "Confirmed Guests")}
+                </p>
                 <p className="mt-1 text-[32px] font-extrabold text-[#10B981]">
                   {stats.confirmedGuests}
                 </p>
               </div>
               <div className="rounded-2xl border border-white/10 bg-[#121622] p-5">
-                <p className="text-[14px] text-slate-400">Սպասվող վճարումներ</p>
+                <p className="text-[14px] text-slate-400">
+                  {tr("Սպասվող վճարումներ", "Ожидает оплаты", "Pending Payments")}
+                </p>
                 <p className="mt-1 text-[32px] font-extrabold text-[#F59E0B]">
                   {stats.pendingPayments}
                 </p>
               </div>
               <div className="rounded-2xl border border-white/10 bg-[#121622] p-5">
-                <p className="text-[14px] text-slate-400">Մուտք գործածներ</p>
+                <p className="text-[14px] text-slate-400">
+                  {tr("Մուտք գործածներ", "Вошедшие гости", "Checked In")}
+                </p>
                 <p className="mt-1 text-[32px] font-extrabold text-white">
                   {stats.checkedInGuests}
                 </p>
               </div>
               <div className="rounded-2xl border border-white/10 bg-[#121622] p-5">
-                <p className="text-[14px] text-slate-400">Ազատ տեղեր</p>
+                <p className="text-[14px] text-slate-400">
+                  {tr("Ազատ տեղեր", "Свободно мест", "Seats Left")}
+                </p>
                 <p className="mt-1 text-[32px] font-extrabold text-[#E89B54]">
                   {stats.remainingSeats}
                 </p>
@@ -2244,14 +2463,16 @@ export function AdminDashboardClient({
             {/* Ֆիլտր ըստ իրադարձության */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-[22px] font-bold text-white">
-                Հյուրերի ցանկ ({filteredBookings.length})
+                {tr("Հյուրերի ցանկ", "Список гостей", "Guest List")} ({filteredBookings.length})
               </h2>
               <select
                 value={selectedEventFilter}
                 onChange={(e) => setSelectedEventFilter(e.target.value)}
                 className="min-h-[52px] rounded-2xl border border-white/15 bg-[#121622] px-4 text-[17px] text-white focus:border-[#E89B54] focus:outline-none"
               >
-                <option value="all">Բոլոր իրադարձությունները</option>
+                <option value="all">
+                  {tr("Բոլոր իրադարձությունները", "Все мероприятия", "All Events")}
+                </option>
                 {events.map((ev) => (
                   <option key={ev.id} value={ev.id}>
                     {ev.title}
@@ -2262,8 +2483,11 @@ export function AdminDashboardClient({
 
             {filteredBookings.length === 0 ? (
               <div className="rounded-3xl border border-white/10 bg-[#121622] p-10 text-center text-[18px] text-slate-300">
-                Դեռ գրանցված հյուրեր չկան։ Կիսվեք հղումով՝ առաջին հյուրերին
-                ստանալու համար։
+                {tr(
+                  "Դեռ գրանցված հյուրեր չկան։ Կիսվեք հղումով՝ առաջին հյուրերին ստանալու համար։",
+                  "Зарегистрированных гостей пока нет. Поделитесь ссылкой события.",
+                  "No registered guests yet. Share the event link to start collecting RSVPs."
+                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -2292,7 +2516,11 @@ export function AdminDashboardClient({
                               #{booking.order_code}
                             </span>
                             <span className="rounded-lg bg-white/10 px-2.5 py-0.5 text-[14px] font-semibold text-slate-200">
-                              {booking.guests_count} հյուր
+                              {tr(
+                                `${booking.guests_count} հյուր`,
+                                `${booking.guests_count} гость`,
+                                `${booking.guests_count} guest`
+                              )}
                             </span>
                           </div>
 
@@ -2303,7 +2531,7 @@ export function AdminDashboardClient({
 
                           {booking.guest_contact && (
                             <p className="text-[15px] text-slate-400 break-words">
-                              Կապ՝ {booking.guest_contact}
+                              {tr("Կապ՝", "Контакт:", "Contact:")} {booking.guest_contact}
                             </p>
                           )}
                         </div>
@@ -2312,28 +2540,28 @@ export function AdminDashboardClient({
                         <div className="flex flex-wrap items-center gap-2">
                           {booking.rsvp_status === "declined" ? (
                             <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1.5 text-[14px] font-bold text-[#FCA5A5]">
-                              Չի կարող գալ
+                              {tr("Չի կարող գալ", "Не придёт", "Declined")}
                             </span>
                           ) : booking.pass_status === "used" ? (
                             <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1.5 text-[14px] font-bold text-[#FCA5A5]">
-                              Մուտք է գործել
+                              {tr("Մուտք է գործել", "Вошёл", "Checked In")}
                             </span>
                           ) : booking.payment_status === "rejected" ? (
                             <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1.5 text-[14px] font-bold text-[#FCA5A5]">
-                              Վճարումը մերժված է
+                              {tr("Վճարումը մերժված է", "Оплата отклонена", "Payment Rejected")}
                             </span>
                           ) : isLockExpired ? (
                             <span className="rounded-full bg-white/10 px-3.5 py-1.5 text-[14px] font-bold text-slate-300">
-                              Ժամկետն ավարտվել է • տեղն ազատված է
+                              {tr("Ժամկետն ավարտվել է • տեղն ազատված է", "Срок истёк • место свободно", "Expired • seat released")}
                             </span>
                           ) : booking.payment_status === "pending" ? (
                             <span className="rounded-full bg-[#F59E0B]/20 px-3.5 py-1.5 text-[14px] font-bold text-[#FCD34D]">
-                              Սպասում է հաստատման •{" "}
-                              {formatAmd(booking.total_amount_amd)}
+                              {tr("Սպասում է հաստատման", "Ожидает подтверждения", "Pending Approval")} •{" "}
+                              {formatAmd(booking.total_amount_amd, locale)}
                             </span>
                           ) : (
                             <span className="rounded-full bg-[#10B981]/20 px-3.5 py-1.5 text-[14px] font-bold text-[#34D399]">
-                              Ակտիվ անցագիր
+                              {tr("Ակտիվ անցագիր", "Активный пропуск", "Active Pass")}
                             </span>
                           )}
                         </div>
@@ -2361,7 +2589,7 @@ export function AdminDashboardClient({
                                   [booking.id]: e.target.value,
                                 }))
                               }
-                              placeholder="Սեղան № 7"
+                              placeholder={tr("Սեղան № 7", "Стол № 7", "Table #7")}
                               className="min-h-[48px] w-48 rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
                             />
                             <button
@@ -2372,7 +2600,7 @@ export function AdminDashboardClient({
                               }
                               className="min-h-[48px] rounded-xl border border-[#E89B54]/50 bg-[#E89B54]/15 px-4 text-[15px] font-bold text-[#F5B971] hover:bg-[#E89B54]/25 cursor-pointer"
                             >
-                              Նշանակել սեղան
+                              {tr("Նշանակել սեղան", "Назначить стол", "Assign Table")}
                             </button>
                           </div>
                         )}
@@ -2388,7 +2616,7 @@ export function AdminDashboardClient({
                               className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-semibold text-slate-200 hover:border-[#E89B54] cursor-pointer"
                             >
                               <FileImage className="h-4 w-4 text-[#E89B54]" />
-                              <span>Տեսնել կտրոնը</span>
+                              <span>{tr("Տեսնել կտրոնը", "Показать чек", "View Receipt")}</span>
                             </button>
                           )}
 
@@ -2403,7 +2631,7 @@ export function AdminDashboardClient({
                                 className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl bg-[#10B981] px-4 text-[16px] font-bold text-white hover:bg-[#059669] cursor-pointer"
                               >
                                 <CheckCircle2 className="h-5 w-5" />
-                                <span>Հաստատել</span>
+                                <span>{tr("Հաստատել", "Подтвердить", "Approve")}</span>
                               </button>
                               <button
                                 type="button"
@@ -2414,7 +2642,7 @@ export function AdminDashboardClient({
                                 className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl bg-[#EF4444] px-4 text-[16px] font-bold text-white hover:bg-[#DC2626] cursor-pointer"
                               >
                                 <XCircle className="h-5 w-5" />
-                                <span>Մերժել</span>
+                                <span>{tr("Մերժել", "Отклонить", "Reject")}</span>
                               </button>
                             </>
                           )}
@@ -2426,7 +2654,7 @@ export function AdminDashboardClient({
                               className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-semibold text-slate-200 transition hover:border-[#E8BA6B]"
                             >
                               <QrCode className="h-4 w-4 text-[#E8BA6B]" />
-                              <span>Անցագիր</span>
+                              <span>{tr("Անցագիր", "Пропуск", "Pass")}</span>
                               <Eye className="h-4 w-4 opacity-70" />
                             </Link>
                           )}
@@ -2436,7 +2664,7 @@ export function AdminDashboardClient({
                             disabled={isBusy}
                             onClick={() => handleDeleteBooking(booking.id)}
                             className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-[#0B0D13] text-slate-400 hover:border-[#EF4444]/60 hover:text-[#EF4444] cursor-pointer"
-                            title="Հեռացնել հայտը"
+                            title={tr("Հեռացնել հայտը", "Удалить запись", "Delete booking")}
                           >
                             <Trash2 className="h-5 w-5" />
                           </button>
@@ -2451,7 +2679,7 @@ export function AdminDashboardClient({
             {/* Արագ առաջարկվող սեղանների ցանկ */}
             <datalist id="hexora-table-options">
               {Array.from({ length: 20 }, (_, i) => (
-                <option key={i + 1} value={`Սեղան № ${i + 1}`} />
+                <option key={i + 1} value={localizeTableName(`Սեղան № ${i + 1}`, locale)} />
               ))}
             </datalist>
           </div>
@@ -2480,21 +2708,23 @@ export function AdminDashboardClient({
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div className="rounded-2xl border border-[#DBA354]/25 bg-[#121622] p-5">
                 <p className="text-[14px] text-slate-400">
-                  Ընդհանուր օգտատերեր
+                  {tr("Ընդհանուր օգտատերեր", "Всего пользователей", "Total Users")}
                 </p>
                 <p className="mt-1 text-[32px] font-extrabold text-[#FAF6EE]">
                   {userStats.total}
                 </p>
               </div>
               <div className="rounded-2xl border border-[#DBA354]/25 bg-[#121622] p-5">
-                <p className="text-[14px] text-slate-400">Կազմակերպիչներ</p>
+                <p className="text-[14px] text-slate-400">
+                  {tr("Կազմակերպիչներ", "Организаторы", "Organizers")}
+                </p>
                 <p className="mt-1 text-[32px] font-extrabold text-[#E8BA6B]">
                   {userStats.organizers}
                 </p>
               </div>
               <div className="rounded-2xl border border-[#10B981]/25 bg-[#121622] p-5">
                 <p className="text-[14px] text-slate-400">
-                  Հյուրեր / Մասնակիցներ
+                  {tr("Հյուրեր / Մասնակիցներ", "Гости / Участники", "Guests / Attendees")}
                 </p>
                 <p className="mt-1 text-[32px] font-extrabold text-[#34D399]">
                   {userStats.guests}
@@ -2511,7 +2741,11 @@ export function AdminDashboardClient({
                     type="text"
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Որոնել անունով, հեռախոսով, էլ․ փոստով, միջոցառումով կամ PIN-ով..."
+                    placeholder={tr(
+                      "Որոնել անունով, հեռախոսով, էլ․ փոստով, միջոցառումով կամ PIN-ով...",
+                      "Поиск по имени, телефону, email, событию или PIN...",
+                      "Search by name, phone, email, event, or PIN..."
+                    )}
                     className="min-h-[50px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] pl-11 pr-10 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                   />
                   {userSearch && (
@@ -2519,7 +2753,7 @@ export function AdminDashboardClient({
                       type="button"
                       onClick={() => setUserSearch("")}
                       className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
-                      aria-label="Մաքրել որոնումը"
+                      aria-label={tr("Մաքրել որոնումը", "Очистить поиск", "Clear search")}
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -2533,7 +2767,9 @@ export function AdminDashboardClient({
                   className="btn-brand inline-flex min-h-[50px] items-center justify-center gap-2 px-5 text-[15px] cursor-pointer disabled:opacity-50"
                 >
                   <Download className="h-4 w-4" />
-                  <span>Ներբեռնել ցուցակը (Excel)</span>
+                  <span>
+                    {tr("Ներբեռնել ցուցակը (Excel)", "Экспорт в Excel (CSV)", "Export List (Excel)")}
+                  </span>
                 </button>
               </div>
 
@@ -2543,15 +2779,15 @@ export function AdminDashboardClient({
                     [
                       {
                         id: "all",
-                        label: `Բոլորը (${userStats.total})`,
+                        label: `${tr("Բոլորը", "Все", "All")} (${userStats.total})`,
                       },
                       {
                         id: "organizer",
-                        label: `Կազմակերպիչներ (${userStats.organizers})`,
+                        label: `${tr("Կազմակերպիչներ", "Организаторы", "Organizers")} (${userStats.organizers})`,
                       },
                       {
                         id: "guest",
-                        label: `Հյուրեր (${userStats.guests})`,
+                        label: `${tr("Հյուրեր", "Гости", "Guests")} (${userStats.guests})`,
                       },
                     ] as const
                   ).map((item) => (
@@ -2571,16 +2807,20 @@ export function AdminDashboardClient({
                 </div>
 
                 <p className="text-[14px] text-slate-400">
-                  Ցուցադրված՝{" "}
+                  {tr("Ցուցադրված՝", "Показано:", "Showing:")}{" "}
                   <strong className="text-white">{filteredUsers.length}</strong>{" "}
-                  օգտատեր
+                  {tr("օգտատեր", "польз.", "users")}
                 </p>
               </div>
             </div>
 
             {filteredUsers.length === 0 ? (
               <div className="rounded-3xl border border-white/10 bg-[#121622] p-10 text-center text-[17px] text-slate-300">
-                Որոնման արդյունքներով օգտատեր չի գտնվել։
+                {tr(
+                  "Որոնման արդյունքներով օգտատեր չի գտնվել։",
+                  "По вашему запросу пользователи не найдены.",
+                  "No users match your search query."
+                )}
               </div>
             ) : (
               <div className="space-y-3.5">
@@ -2620,14 +2860,14 @@ export function AdminDashboardClient({
                               }`}
                             >
                               {isOrganizer
-                                ? "Կազմակերպիչ"
-                                : "Հյուր / Մասնակից"}
+                                ? tr("Կազմակերպիչ", "Организатор", "Organizer")
+                                : tr("Հյուր / Մասնակից", "Гость / Участник", "Guest")}
                             </span>
                             {user.branch_track && (
                               <span className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-[12px] font-semibold text-slate-300">
                                 {user.branch_track === "personal_celebrations"
-                                  ? "Անձնական տոներ"
-                                  : "Միջոցառումներ"}
+                                  ? tr("Անձնական տոներ", "Личные праздники", "Personal Celebrations")
+                                  : tr("Միջոցառումներ", "Мероприятия", "Events")}
                               </span>
                             )}
                           </div>
@@ -2647,9 +2887,9 @@ export function AdminDashboardClient({
                                   <a
                                     href={`tel:${dialNumber}`}
                                     className="ml-1 inline-flex items-center rounded-lg bg-[#10B981]/15 px-2 py-0.5 text-[12px] font-bold text-[#6EE7B7] hover:bg-[#10B981]/25"
-                                    title="Զանգել"
+                                    title={tr("Զանգել", "Позвонить", "Call")}
                                   >
-                                    Զանգել
+                                    {tr("Զանգել", "Позвонить", "Call")}
                                   </a>
                                 )}
                                 <button
@@ -2661,7 +2901,7 @@ export function AdminDashboardClient({
                                     )
                                   }
                                   className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-0.5 text-[12px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer"
-                                  title="Պատճենել հեռախոսահամարը"
+                                  title={tr("Պատճենել հեռախոսահամարը", "Копировать номер", "Copy phone")}
                                 >
                                   {copiedUserKey === cardPhoneCopyKey ? (
                                     <Check className="h-3 w-3 text-[#34D399]" />
@@ -2670,8 +2910,8 @@ export function AdminDashboardClient({
                                   )}
                                   <span>
                                     {copiedUserKey === cardPhoneCopyKey
-                                      ? "Պատճենված"
-                                      : "Պատճենել"}
+                                      ? tr("Պատճենված", "Скопировано", "Copied")
+                                      : tr("Պատճենել", "Копировать", "Copy")}
                                   </span>
                                 </button>
                               </div>
@@ -2684,7 +2924,7 @@ export function AdminDashboardClient({
                             )}
                             {user.telegram_target && (
                               <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0B0D13] px-3 py-1.5 text-slate-300">
-                                <span>Telegram՝ {user.telegram_target}</span>
+                                <span>Telegram: {user.telegram_target}</span>
                               </span>
                             )}
                           </div>
@@ -2692,11 +2932,12 @@ export function AdminDashboardClient({
 
                         <div className="flex flex-row items-center justify-between gap-3 sm:flex-col sm:items-end shrink-0">
                           <div className="text-[13px] text-slate-400 sm:text-right">
-                            <p>Գրանցման ամսաթիվ</p>
+                            <p>{tr("Գրանցման ամսաթիվ", "Дата регистрации", "Registered")}</p>
                             <p className="mt-0.5 font-semibold text-slate-200">
                               {user.created_at
                                 ? `${formatArmenianDate(
-                                    user.created_at
+                                    user.created_at,
+                                    locale
                                   )} • ${formatArmenianTime(user.created_at)}`
                                 : "—"}
                             </p>
@@ -2712,7 +2953,7 @@ export function AdminDashboardClient({
                               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3 text-[13.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/25 cursor-pointer"
                             >
                               <Eye className="h-4 w-4" />
-                              <span>Պրոֆիլ</span>
+                              <span>{tr("Պրոֆիլ", "Профиль", "Profile")}</span>
                             </button>
                             <button
                               type="button"
@@ -2721,10 +2962,10 @@ export function AdminDashboardClient({
                                 openEditUserModal(user);
                               }}
                               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-3 text-[13.5px] font-semibold text-slate-200 hover:border-[#E8BA6B] hover:text-[#F3D192] cursor-pointer"
-                              title="Խմբագրել օգտատիրոջ տվյալները"
+                              title={tr("Խմբագրել օգտատիրոջ տվյալները", "Редактировать данные", "Edit user")}
                             >
                               <Edit3 className="h-4 w-4 text-[#E8BA6B]" />
-                              <span>Խմբագրել</span>
+                              <span>{tr("Խմբագրել", "Изменить", "Edit")}</span>
                             </button>
                             <button
                               type="button"
@@ -2733,10 +2974,12 @@ export function AdminDashboardClient({
                                 openDeleteUserModal(user);
                               }}
                               className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#EF4444]/35 bg-[#EF4444]/10 px-3 text-[13.5px] font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/22 cursor-pointer"
-                              title="Ջնջել օգտատիրոջը"
+                              title={tr("Ջնջել օգտատիրոջը", "Удалить пользователя", "Delete user")}
                             >
                               <Trash2 className="h-4 w-4" />
-                              <span className="hidden sm:inline">Ջնջել</span>
+                              <span className="hidden sm:inline">
+                                {tr("Ջնջել", "Удалить", "Delete")}
+                              </span>
                             </button>
                           </div>
                         </div>
@@ -2747,7 +2990,7 @@ export function AdminDashboardClient({
                         <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B0D13]/90 px-3 py-1.5 text-slate-300">
                           <Calendar className="h-4 w-4 text-[#E8BA6B]" />
                           <span>
-                            Կազմակերպած միջոցառումներ՝{" "}
+                            {tr("Կազմակերպած միջոցառումներ՝", "Организовано событий:", "Organized events:")}{" "}
                             <strong className="text-white">
                               {user.events.length}
                             </strong>
@@ -2756,14 +2999,18 @@ export function AdminDashboardClient({
                         <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B0D13]/90 px-3 py-1.5 text-slate-300">
                           <QrCode className="h-4 w-4 text-[#34D399]" />
                           <span>
-                            Մասնակցություններ՝{" "}
+                            {tr("Մասնակցություններ՝", "Участий:", "Participations:")}{" "}
                             <strong className="text-white">
                               {user.participations.length}
                             </strong>
                           </span>
                         </span>
                         <span className="ml-auto hidden sm:inline text-[12.5px] text-slate-400 group-hover:text-[#F3D192]">
-                          Սեղմեք՝ ամբողջական պրոֆիլը բացելու համար →
+                          {tr(
+                            "Սեղմեք՝ ամբողջական պրոֆիլը բացելու համար →",
+                            "Нажмите, чтобы открыть полный профиль →",
+                            "Click to open full profile →"
+                          )}
                         </span>
                       </div>
                     </article>

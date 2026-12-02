@@ -51,6 +51,8 @@ import {
 } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
 import { InvitationPreviewCard } from "@/components/InvitationPreviewCard";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { useLanguage } from "@/components/LanguageProvider";
 import { PhoneInputWithCountry } from "@/components/PhoneInputWithCountry";
 import { QrScannerPanel } from "@/components/QrScannerPanel";
 import { HexoraSignatureBar } from "@/components/SiteFooter";
@@ -71,13 +73,20 @@ import {
   formatArmenianDate,
   formatArmenianTime,
 } from "@/lib/format";
-import { EVENT_THEME_LIST } from "@/lib/themes";
 import {
   AGE_RESTRICTION_OPTIONS,
-  getCategoriesForMode,
-  getEventCategoryConfig,
   sanitizePositiveIntInput,
 } from "@/lib/event-categories";
+import {
+  getLocalizedCategoriesForMode,
+  getLocalizedCategoryConfig,
+  getLocalizedThemes,
+} from "@/lib/i18n/categories-i18n";
+import {
+  localizeSeatName,
+  localizeTableName,
+  translateApiMessage,
+} from "@/lib/i18n/translate-message";
 import { validateOrganizerContactInput } from "@/lib/contact-validation";
 
 type WorkspaceTab = "overview" | "guests_tables" | "scanner";
@@ -117,7 +126,7 @@ function readDevicePassCodes(): string[] {
 
 function getUserInitials(name: string): string {
   const parts = (name || "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "Օ";
+  if (parts.length === 0) return "H";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
@@ -166,6 +175,8 @@ export function OrganizerWorkspaceClient({
   initialCreateParam?: string | null;
   manageToken?: string;
 }) {
+  const { locale, tr } = useLanguage();
+  const localizedThemes = useMemo(() => getLocalizedThemes(locale), [locale]);
   const initialCreateMode = parseCreateMode(initialCreateParam);
 
   // Միասնական Մուտքի / Գրանցման վիճակ
@@ -498,7 +509,13 @@ export function OrganizerWorkspaceClient({
     if (!file) return;
     setCoverUploadError(null);
     if (file.size > 5 * 1024 * 1024) {
-      setCoverUploadError("Նկարի չափը չպետք է գերազանցի 5 ՄԲ-ը։");
+      setCoverUploadError(
+        tr(
+          "Նկարի չափը չպետք է գերազանցի 5 ՄԲ-ը։",
+          "Размер изображения не должен превышать 5 МБ.",
+          "Image size must not exceed 5 MB."
+        )
+      );
       return;
     }
     setUploadingCover(true);
@@ -511,12 +528,25 @@ export function OrganizerWorkspaceClient({
       });
       const data = await res.json();
       if (!res.ok || !data.url) {
-        setCoverUploadError(data.error || "Չհաջողվեց վերբեռնել նկարը։");
+        setCoverUploadError(
+          translateApiMessage(data.error, locale) ||
+            tr(
+              "Չհաջողվեց վերբեռնել նկարը։",
+              "Не удалось загрузить изображение.",
+              "Failed to upload image."
+            )
+        );
         return;
       }
       setCoverImageUrlDraft(String(data.url));
     } catch {
-      setCoverUploadError("Կապի խնդիր։ Փորձեք կրկին։");
+      setCoverUploadError(
+        tr(
+          "Կապի խնդիր։ Փորձեք կրկին։",
+          "Ошибка соединения. Попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setUploadingCover(false);
     }
@@ -535,20 +565,23 @@ export function OrganizerWorkspaceClient({
   const [organizerTelegramDraft, setOrganizerTelegramDraft] = useState(
     initialOrganizer?.telegram_target || ""
   );
-  const [scheduleDrafts, setScheduleDrafts] = useState<ScheduleItem[]>([
-    { time: "14:30", title: "Պսակադրություն՝ Եկեղեցի", location: "" },
-    { time: "17:30", title: "Հարսանեկան հանդիսություն՝ Սրահ", location: "" },
-  ]);
+  const [scheduleDrafts, setScheduleDrafts] = useState<ScheduleItem[]>(() =>
+    getLocalizedCategoryConfig(
+      defaultNewMode === "invitation" ? "wedding" : "private_party",
+      defaultNewMode,
+      locale
+    ).defaultSchedule.map((s) => ({ ...s }))
+  );
   const [slotDrafts, setSlotDrafts] = useState<SlotDraft[]>([]);
 
   const selectedCategoryConfig = useMemo(
-    () => getEventCategoryConfig(eventCategory, newMode),
-    [eventCategory, newMode]
+    () => getLocalizedCategoryConfig(eventCategory, newMode, locale),
+    [eventCategory, newMode, locale]
   );
 
   function applyCategorySelection(nextCatId: EventCategory, nextMode?: EventMode) {
     const targetMode = nextMode ?? newMode;
-    const cfg = getEventCategoryConfig(nextCatId, targetMode);
+    const cfg = getLocalizedCategoryConfig(nextCatId, targetMode, locale);
     setNewMode(cfg.mode);
     setEventCategory(cfg.id);
     setThemePresetDraft(cfg.defaultTheme);
@@ -676,7 +709,11 @@ export function OrganizerWorkspaceClient({
 
     if (trimmedName.length < 2) {
       setProfileSaveError(
-        "Խնդրում ենք մուտքագրել առնվազն 2 նիշից բաղկացած անուն-ազգանուն։"
+        tr(
+          "Խնդրում ենք մուտքագրել առնվազն 2 նիշից բաղկացած անուն-ազգանուն։",
+          "Пожалуйста, введите имя и фамилию (не менее 2 символов).",
+          "Please enter your full name (at least 2 characters)."
+        )
       );
       return;
     }
@@ -684,12 +721,22 @@ export function OrganizerWorkspaceClient({
     if (trimmedNewPin || trimmedConfirmPin) {
       if (!/^\d{4}$/.test(trimmedNewPin)) {
         setProfileSaveError(
-          "Նոր PIN կոդը պետք է բաղկացած լինի ճիշտ 4 թվանշանից։"
+          tr(
+            "Նոր PIN կոդը պետք է բաղկացած լինի ճիշտ 4 թվանշանից։",
+            "Новый PIN-код должен состоять ровно из 4 цифр.",
+            "The new PIN must be exactly 4 digits."
+          )
         );
         return;
       }
       if (trimmedNewPin !== trimmedConfirmPin) {
-        setProfileSaveError("Նոր PIN կոդերը չեն համընկնում։ Ստուգեք կրկին։");
+        setProfileSaveError(
+          tr(
+            "Նոր PIN կոդերը չեն համընկնում։ Ստուգեք կրկին։",
+            "Новые PIN-коды не совпадают. Проверьте ещё раз.",
+            "New PIN codes do not match. Please try again."
+          )
+        );
         return;
       }
     }
@@ -718,7 +765,12 @@ export function OrganizerWorkspaceClient({
       const data = await res.json();
       if (!res.ok) {
         setProfileSaveError(
-          data.error || "Չհաջողվեց պահպանել փոփոխությունները։"
+          translateApiMessage(data.error, locale) ||
+            tr(
+              "Չհաջողվեց պահպանել փոփոխությունները։",
+              "Не удалось сохранить изменения.",
+              "Failed to save changes."
+            )
         );
         return;
       }
@@ -750,12 +802,26 @@ export function OrganizerWorkspaceClient({
       setIsEditingProfile(false);
       setProfileSaveSuccess(
         trimmedNewPin
-          ? "Ձեր տվյալները և 4-նիշ PIN կոդը հաջողությամբ թարմացվեցին (նաև հյուրերի ցանկում և ադմինում)։"
-          : "Ձեր տվյալները հաջողությամբ թարմացվեցին (նաև հյուրերի ցանկում, QR անցագրերում և ադմինում)։"
+          ? tr(
+              "Ձեր տվյալները և 4-նիշ PIN կոդը հաջողությամբ թարմացվեցին (նաև հյուրերի ցանկում և ադմինում)։",
+              "Ваши данные и 4-значный PIN успешно обновлены (включая списки гостей и админ-панель).",
+              "Your profile and 4-digit PIN were updated across your guest lists and QR passes."
+            )
+          : tr(
+              "Ձեր տվյալները հաջողությամբ թարմացվեցին (նաև հյուրերի ցանկում, QR անցագրերում և ադմինում)։",
+              "Ваши данные успешно обновлены (включая списки гостей, QR-пропуска и админ-панель).",
+              "Your profile details were updated across your guest lists and QR passes."
+            )
       );
       await refreshWorkspace();
     } catch {
-      setProfileSaveError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+      setProfileSaveError(
+        tr(
+          "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+          "Ошибка соединения. Пожалуйста, попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setSavingProfile(false);
     }
@@ -769,7 +835,11 @@ export function OrganizerWorkspaceClient({
       lookupContact.trim().length >= 5 && lookupName.trim().length >= 2;
     if (!hasOrder && !hasContactAndName) {
       setLookupMessage(
-        "Մուտքագրեք կա՛մ անցագրի կոդը (օր․՝ HEX-2350), կա՛մ հեռախոսահամարը + անունը միասին։"
+        tr(
+          "Մուտքագրեք կա՛մ անցագրի կոդը (օր․՝ HEX-2350), կա՛մ հեռախոսահամարը + անունը միասին։",
+          "Введите либо код пропуска (например, HEX-2350), либо телефон + имя вместе.",
+          "Enter either a pass code (e.g. HEX-2350) or your phone number + name together."
+        )
       );
       return;
     }
@@ -797,7 +867,11 @@ export function OrganizerWorkspaceClient({
         []) as UserProfileParticipation[];
       if (!res.ok || foundList.length === 0) {
         setLookupMessage(
-          "Այս տվյալներով գրանցված անցագիր չի գտնվել։ Ստուգեք կոդը կամ տվյալները։"
+          tr(
+            "Այս տվյալներով գրանցված անցագիր չի գտնվել։ Ստուգեք կոդը կամ տվյալները։",
+            "Пропуск с такими данными не найден. Проверьте код или введённые данные.",
+            "No pass found with these details. Please verify the code or contact info."
+          )
         );
         return;
       }
@@ -829,9 +903,21 @@ export function OrganizerWorkspaceClient({
           // ignore
         }
       }
-      setLookupMessage(`Գտնվեց ${foundList.length} մասնակցություն։`);
+      setLookupMessage(
+        tr(
+          `Գտնվեց ${foundList.length} մասնակցություն։`,
+          `Найдено участий: ${foundList.length}.`,
+          `Found ${foundList.length} pass(es).`
+        )
+      );
     } catch {
-      setLookupMessage("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+      setLookupMessage(
+        tr(
+          "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+          "Ошибка соединения. Пожалуйста, попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setLookupLoading(false);
     }
@@ -1160,9 +1246,21 @@ export function OrganizerWorkspaceClient({
     if (!activeEvent) return "";
     const url = buildGuestUrl(customGuestName);
     const greeting = customGuestName?.trim()
-      ? `Սիրելի ${customGuestName.trim()}, սրտանց հրավիրում ենք «${activeEvent.title}» միջոցառմանը։`
-      : `Սրտանց հրավիրում ենք «${activeEvent.title}» միջոցառմանը։`;
-    return `${greeting}\n📅 ${formatArmenianDate(activeEvent.event_date)}, ${formatArmenianTime(activeEvent.event_date)}\n📍 ${activeEvent.location_name}\n\nԲացեք հղումը՝ հաստատելու և Ձեր QR անցագիրը ստանալու համար՝\n${url}`;
+      ? tr(
+          `Սիրելի ${customGuestName.trim()}, սրտանց հրավիրում ենք «${activeEvent.title}» միջոցառմանը։`,
+          `Дорогой(ая) ${customGuestName.trim()}, от всей души приглашаем на «${activeEvent.title}»!`,
+          `Dear ${customGuestName.trim()}, you are warmly invited to "${activeEvent.title}"!`
+        )
+      : tr(
+          `Սրտանց հրավիրում ենք «${activeEvent.title}» միջոցառմանը։`,
+          `От всей души приглашаем на «${activeEvent.title}»!`,
+          `You are warmly invited to "${activeEvent.title}"!`
+        );
+    return `${greeting}\n📅 ${formatArmenianDate(activeEvent.event_date, locale)}, ${formatArmenianTime(activeEvent.event_date)}\n📍 ${activeEvent.location_name}\n\n${tr(
+      "Բացեք հղումը՝ հաստատելու և Ձեր QR անցագիրը ստանալու համար՝",
+      "Откройте ссылку, чтобы подтвердить участие и получить QR-пропуск:",
+      "Open the link to RSVP and receive your personal QR pass:"
+    )}\n${url}`;
   }
 
   async function handleCopy(text: string, key: string) {
@@ -1178,43 +1276,50 @@ export function OrganizerWorkspaceClient({
   function handleExportCsv() {
     if (!activeEvent) return;
     const headers = [
-      "Անուն",
-      "Հեռախոս / Կապ",
-      "Հյուրերի քանակ",
-      "Մասնակցություն",
-      "Սեղան",
-      "Աթոռ",
-      "Ժամային սլոթ",
-      "Վճարման կարգավիճակ",
-      "Մուտք (QR)",
-      "Պատվերի կոդ",
-      "Բարեմաղթանք",
+      tr("Անուն", "Имя", "Name"),
+      tr("Հեռախոս / Կապ", "Телефон / Контакт", "Phone / Contact"),
+      tr("Հյուրերի քանակ", "Кол-во гостей", "Guests"),
+      tr("Մասնակցություն", "Участие", "RSVP"),
+      tr("Սեղան", "Стол", "Table"),
+      tr("Աթոռ", "Место", "Seat"),
+      tr("Ժամային սլոթ", "Временной слот", "Time Slot"),
+      tr("Վճարման կարգավիճակ", "Статус оплаты", "Payment Status"),
+      tr("Մուտք (QR)", "Вход (QR)", "Check-in (QR)"),
+      tr("Պատվերի կոդ", "Код заказа", "Booking Code"),
+      tr("Բարեմաղթանք", "Пожелание", "Wish / Note"),
     ];
 
     const rows = activeBookings.map((b) => {
-      const rsvpLabel = b.rsvp_status === "attending" ? "Կգա" : "Չի կարող գալ";
+      const rsvpLabel =
+        b.rsvp_status === "attending"
+          ? tr("Կգա", "Придёт", "Attending")
+          : tr("Չի կարող գալ", "Не придёт", "Declined");
       const payLabel =
         b.payment_status === "paid"
-          ? "Վճարված"
+          ? tr("Վճարված", "Оплачено", "Paid")
           : b.payment_status === "free"
-          ? "Անվճար"
+          ? tr("Անվճար", "Бесплатно", "Free")
           : b.payment_status === "rejected"
-          ? "Մերժված"
-          : "Սպասման մեջ";
+          ? tr("Մերժված", "Отклонено", "Rejected")
+          : tr("Սպասման մեջ", "Ожидает", "Pending");
       const entryLabel =
         b.pass_status === "used"
-          ? `Ներկա է (${b.checked_in_at ? formatArmenianTime(b.checked_in_at) : ""})`
+          ? `${tr("Ներկա է", "Внутри", "Checked in")} (${b.checked_in_at ? formatArmenianTime(b.checked_in_at) : ""})`
           : b.pass_status === "active"
-          ? "Սպասվում է"
-          : "Ակտիվ չէ";
+          ? tr("Սպասվում է", "Ожидается", "Active")
+          : tr("Ակտիվ չէ", "Не активен", "Inactive");
 
       return [
         b.guest_name,
         b.guest_contact,
         b.guests_count,
         rsvpLabel,
-        b.table_number || "Նշանակված չէ",
-        b.seat_number ? `Աթոռ № ${b.seat_number}` : "Նշանակված չէ",
+        b.table_number
+          ? localizeTableName(b.table_number, locale)
+          : tr("Նշանակված չէ", "Не назначено", "Unassigned"),
+        b.seat_number
+          ? localizeSeatName(b.seat_number, locale)
+          : tr("Նշանակված չէ", "Не назначено", "Unassigned"),
         b.slot_label || "",
         payLabel,
         entryLabel,
@@ -1225,13 +1330,13 @@ export function OrganizerWorkspaceClient({
         .join(",");
     });
 
-    // UTF-8 BOM՝ հայերեն տառերը Microsoft Excel-ում անթերի բացելու համար
+    // UTF-8 BOM՝ հայերեն և ռուսերեն տառերը Microsoft Excel-ում անթերի բացելու համար
     const csvContent = "\uFEFF" + [headers.map(csvEscape).join(","), ...rows].join("\r\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `hyurer-${activeEvent.slug}.csv`;
+    link.download = `guests-${activeEvent.slug}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1243,7 +1348,13 @@ export function OrganizerWorkspaceClient({
     setAuthError(null);
 
     if (authTab === "register" && authName.trim().length < 2) {
-      setAuthError("Խնդրում ենք գրել Ձեր անուն-ազգանունը (առնվազն 2 նիշ)։");
+      setAuthError(
+        tr(
+          "Խնդրում ենք գրել Ձեր անուն-ազգանունը (առնվազն 2 նիշ)։",
+          "Пожалуйста, введите ваши имя и фамилию (минимум 2 символа).",
+          "Please enter your full name (at least 2 characters)."
+        )
+      );
       return;
     }
 
@@ -1251,20 +1362,35 @@ export function OrganizerWorkspaceClient({
       const contactCheck = validateOrganizerContactInput(authContact);
       if (!contactCheck.valid) {
         setAuthError(
-          contactCheck.error || "Խնդրում ենք մուտքագրել ճիշտ հեռախոսահամար կամ էլ․ փոստ։"
+          translateApiMessage(contactCheck.error, locale) ||
+            tr(
+              "Խնդրում ենք մուտքագրել ճիշտ հեռախոսահամար կամ էլ․ փոստ։",
+              "Укажите корректный номер телефона или email.",
+              "Please enter a valid phone number or email."
+            )
         );
         return;
       }
     }
 
     if (!authPassword.trim()) {
-      setAuthError("Խնդրում ենք մուտքագրել 4-նիշ PIN կոդը (միայն թվանշաններ)։");
+      setAuthError(
+        tr(
+          "Խնդրում ենք մուտքագրել 4-նիշ PIN կոդը (միայն թվանշաններ)։",
+          "Пожалуйста, введите 4-значный PIN-код (только цифры).",
+          "Please enter a 4-digit PIN (digits only)."
+        )
+      );
       return;
     }
 
     if (!/^\d{4}$/.test(authPassword)) {
       setAuthError(
-        "PIN կոդը պետք է բաղկացած լինի ճիշտ 4 թվանշանից (օր․՝ 2580)։"
+        tr(
+          "PIN կոդը պետք է բաղկացած լինի ճիշտ 4 թվանշանից (օր․՝ 2580)։",
+          "PIN-код должен состоять ровно из 4 цифр (например, 2580).",
+          "PIN must be exactly 4 digits (e.g. 2580)."
+        )
       );
       return;
     }
@@ -1285,7 +1411,14 @@ export function OrganizerWorkspaceClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setAuthError(data.error || "Չհաջողվեց մուտք գործել։");
+        setAuthError(
+          translateApiMessage(data.error, locale) ||
+            tr(
+              "Չհաջողվեց մուտք գործել։",
+              "Не удалось войти.",
+              "Could not sign in."
+            )
+        );
         setAuthLoading(false);
         return;
       }
@@ -1322,7 +1455,13 @@ export function OrganizerWorkspaceClient({
         setActiveTab("overview");
       }
     } catch {
-      setAuthError("Կապի խնդիր։ Խնդրում ենք փորձել կրկին։");
+      setAuthError(
+        tr(
+          "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+          "Ошибка соединения. Пожалуйста, попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setAuthLoading(false);
     }
@@ -1342,22 +1481,40 @@ export function OrganizerWorkspaceClient({
     const errors: Record<string, string> = {};
 
     if (!title.trim() || title.trim().length < 2) {
-      errors.title =
-        "«Միջոցառման անվանումը» դաշտը պարտադիր է (առնվազն 2 տառ)։";
+      errors.title = tr(
+        "«Միջոցառման անվանումը» դաշտը պարտադիր է (առնվազն 2 տառ)։",
+        "Поле «Название мероприятия» обязательно (минимум 2 символа).",
+        "Event Title is required (at least 2 characters)."
+      );
     }
     if (!eventDatePart.trim()) {
-      errors.eventDatePart = "Ընտրեք «Ամսաթիվ» դաշտը (օր / ամիս / տարի)։";
+      errors.eventDatePart = tr(
+        "Ընտրեք «Ամսաթիվ» դաշտը (օր / ամիս / տարի)։",
+        "Выберите дату мероприятия.",
+        "Please select the event date."
+      );
     }
     if (!eventTimePart.trim()) {
-      errors.eventTimePart = "Ընտրեք «Սկսման ժամը» դաշտը (ժամ : րոպե)։";
+      errors.eventTimePart = tr(
+        "Ընտրեք «Սկսման ժամը» դաշտը (ժամ : րոպե)։",
+        "Выберите время начала.",
+        "Please select the start time."
+      );
     }
     if (!locationName.trim() || locationName.trim().length < 2) {
-      errors.locationName = "«Վայրը / Հասցեն» դաշտը պարտադիր է։";
+      errors.locationName = tr(
+        "«Վայրը / Հասցեն» դաշտը պարտադիր է։",
+        "Поле «Место / Адрес» обязательно.",
+        "Venue / Address is required."
+      );
     }
     const tablesNum = Number(tablesCountInput);
     if (!tablesCountInput.trim() || Number.isNaN(tablesNum) || tablesNum < 1) {
-      errors.tablesCountInput =
-        "Նշեք «Սեղանների քանակ» դաշտը (առնվազն 1 սեղան)։";
+      errors.tablesCountInput = tr(
+        "Նշեք «Սեղանների քանակ» դաշտը (առնվազն 1 սեղան)։",
+        "Укажите количество столов (минимум 1).",
+        "Specify the number of tables (at least 1)."
+      );
     }
     const tableCapNum = Number(tableCapacityInput);
     if (
@@ -1366,21 +1523,30 @@ export function OrganizerWorkspaceClient({
       tableCapNum < 1 ||
       tableCapNum > 50
     ) {
-      errors.tableCapacityInput =
-        "Նշեք «Տեղեր մեկ սեղանում» դաշտը (1-ից 50 տեղ)։";
+      errors.tableCapacityInput = tr(
+        "Նշեք «Տեղեր մեկ սեղանում» դաշտը (1-ից 50 տեղ)։",
+        "Укажите количество мест за столом (от 1 до 50).",
+        "Specify seats per table (1 to 50)."
+      );
     }
     const totalCapNum = Number(totalCapacityInput);
     if (!totalCapacityInput.trim() || Number.isNaN(totalCapNum) || totalCapNum < 1) {
-      errors.totalCapacityInput =
-        "Նշեք «Ընդհանուր տեղեր» դաշտը (առնվազն 1 տեղ)։";
+      errors.totalCapacityInput = tr(
+        "Նշեք «Ընդհանուր տեղեր» դաշտը (առնվազն 1 տեղ)։",
+        "Укажите общее количество мест (минимум 1).",
+        "Specify total capacity (at least 1)."
+      );
     }
     if (
       selectedCategoryConfig.showPricing &&
       (Number(priceAmdInput) || 0) > 0 &&
       !paymentDetails.trim()
     ) {
-      errors.paymentDetails =
-        "Վճարովի միջոցառման համար լրացրեք «Վճարման տվյալներ» դաշտը (Idram կամ քարտ)։";
+      errors.paymentDetails = tr(
+        "Վճարովի միջոցառման համար լրացրեք «Վճարման տվյալներ» դաշտը (Idram կամ քարտ)։",
+        "Для платного мероприятия заполните реквизиты оплаты (Idram или карта).",
+        "For paid events, please provide payment details (Idram or bank card)."
+      );
     }
 
     setCreateFieldErrors(errors);
@@ -1389,7 +1555,7 @@ export function OrganizerWorkspaceClient({
       setCreateError(
         errorList.length === 1
           ? errorList[0]
-          : `Խնդրում ենք ուղղել նշված դաշտերը (${errorList.length})՝ ${errorList.join(" ")}`
+          : `${tr("Խնդրում ենք ուղղել նշված դաշտերը", "Пожалуйста, исправьте поля", "Please fix the highlighted fields")} (${errorList.length}): ${errorList.join(" ")}`
       );
       return false;
     }
@@ -1474,7 +1640,14 @@ export function OrganizerWorkspaceClient({
 
       const data = await res.json();
       if (!res.ok) {
-        setCreateError(data.error || "Չհաջողվեց ստեղծել իրադարձությունը։");
+        setCreateError(
+          translateApiMessage(data.error, locale) ||
+            tr(
+              "Չհաջողվեց ստեղծել իրադարձությունը։",
+              "Не удалось создать мероприятие.",
+              "Could not create event."
+            )
+        );
         setCreating(false);
         return;
       }
@@ -1511,7 +1684,13 @@ export function OrganizerWorkspaceClient({
         }
       }
     } catch {
-      setCreateError("Կապի խնդիր։ Փորձեք կրկին։");
+      setCreateError(
+        tr(
+          "Կապի խնդիր։ Փորձեք կրկին։",
+          "Ошибка соединения. Попробуйте снова.",
+          "Connection error. Please try again."
+        )
+      );
     } finally {
       setCreating(false);
     }
@@ -1520,7 +1699,13 @@ export function OrganizerWorkspaceClient({
   async function handleDeleteEvent(eventId: string) {
     if (
       typeof window !== "undefined" &&
-      !window.confirm("Վստա՞հ եք, որ ցանկանում եք հեռացնել այս իրադարձությունը։")
+      !window.confirm(
+        tr(
+          "Վստա՞հ եք, որ ցանկանում եք հեռացնել այս իրադարձությունը։",
+          "Вы уверены, что хотите удалить это мероприятие?",
+          "Are you sure you want to delete this event?"
+        )
+      )
     ) {
       return;
     }
@@ -1621,7 +1806,13 @@ export function OrganizerWorkspaceClient({
         await refreshWorkspace();
       }
 
-      setSettingsSavedMsg("Վճարման տվյալներն ու Telegram կարգավորումը պահպանված են։");
+      setSettingsSavedMsg(
+        tr(
+          "Վճարման տվյալներն ու Telegram կարգավորումը պահպանված են։",
+          "Реквизиты оплаты и настройки Telegram сохранены.",
+          "Payment details and Telegram settings saved."
+        )
+      );
       setTimeout(() => setSettingsSavedMsg(null), 3500);
     } finally {
       setSavingSettings(false);
@@ -1655,7 +1846,12 @@ export function OrganizerWorkspaceClient({
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
         setSeatingError(
-          errData?.error || "Չհաջողվեց պահպանել նստեցման փոփոխությունը։"
+          translateApiMessage(errData?.error, locale) ||
+            tr(
+              "Չհաջողվեց պահպանել նստեցման փոփոխությունը։",
+              "Не удалось сохранить изменение рассадки.",
+              "Could not save seating change."
+            )
         );
         return;
       }
@@ -1679,7 +1875,13 @@ export function OrganizerWorkspaceClient({
   async function handleDeleteBooking(bookingId: string) {
     if (
       typeof window !== "undefined" &&
-      !window.confirm("Հեռացնե՞լ այս հայտը ցանկից։")
+      !window.confirm(
+        tr(
+          "Հեռացնե՞լ այս հայտը ցանկից։",
+          "Удалить эту запись из списка?",
+          "Remove this booking from the list?"
+        )
+      )
     ) {
       return;
     }
@@ -1712,9 +1914,12 @@ export function OrganizerWorkspaceClient({
               "radial-gradient(ellipse 70% 58% at 50% 0%, rgba(219, 163, 84, 0.085) 0%, transparent 100%)",
           }}
         />
-        <BrandMark />
+        <div className="flex w-full max-w-xl items-center justify-between gap-2">
+          <BrandMark />
+          <LanguageSwitcher compact />
+        </div>
 
-        <div className="obsidian-glass relative overflow-hidden mt-8 w-full max-w-xl rounded-[28px] p-6 sm:p-8 animate-fade-up">
+        <div className="obsidian-glass relative overflow-hidden mt-7 w-full max-w-xl rounded-[28px] p-6 sm:p-8 animate-fade-up">
           <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#E8BA6B]/80 to-transparent" />
 
           {/* Մուտք / Գրանցում փոխիչ */}
@@ -1731,7 +1936,7 @@ export function OrganizerWorkspaceClient({
                   : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
               }`}
             >
-              Մուտք
+              {tr("Մուտք", "Вход", "Sign In")}
             </button>
             <button
               type="button"
@@ -1745,33 +1950,41 @@ export function OrganizerWorkspaceClient({
                   : "text-[#B4BAC8] hover:bg-white/[0.04] hover:text-[#FAF6EE]"
               }`}
             >
-              Գրանցում
+              {tr("Գրանցում", "Регистрация", "Sign Up")}
             </button>
           </div>
 
           <h1 className="font-serif-armenian mt-6 text-[26px] font-bold text-[#FAF6EE]">
             {authTab === "login"
-              ? "Մուտք իմ պրոֆիլ"
-              : "Ստեղծել անձնական պրոֆիլ"}
+              ? tr("Մուտք իմ պրոֆիլ", "Вход в мой профиль", "Sign In to My Profile")
+              : tr("Ստեղծել անձնական պրոֆիլ", "Создать личный профиль", "Create Personal Profile")}
           </h1>
           <p className="mt-1.5 text-[16px] leading-relaxed text-[#B8BECB]">
             {authTab === "login"
-              ? "Մուտք գործեք Ձեր հեռախոսահամարով և 4-նիշ PIN կոդով՝ կառավարելու Ձեր առիթները, հյուրերին և QR անցագրերը։"
-              : "Գրանցվեք 10 վայրկյանում․ Ձեր բոլոր առիթներն ու QR անցագրերը կլինեն մեկ տեղում։"}
+              ? tr(
+                  "Մուտք գործեք Ձեր հեռախոսահամարով և 4-նիշ PIN կոդով՝ կառավարելու Ձեր առիթները, հյուրերին և QR անցագրերը։",
+                  "Войдите по номеру телефона и 4-значному PIN-коду, чтобы управлять своими событиями, гостями и QR-пропусками.",
+                  "Sign in with your phone number and 4-digit PIN to manage your events, guests, and QR passes."
+                )
+              : tr(
+                  "Գրանցվեք 10 վայրկյանում․ Ձեր բոլոր առիթներն ու QR անցագրերը կլինեն մեկ տեղում։",
+                  "Регистрация за 10 секунд — все ваши события и QR-пропуска будут в одном месте.",
+                  "Sign up in 10 seconds — keep all your events and QR passes in one unified place."
+                )}
           </p>
 
           <form onSubmit={handleAuthSubmit} className="mt-6 space-y-4">
             {authTab === "register" && (
               <div>
                 <label className="block text-[16px] font-semibold text-slate-200">
-                  Անուն Ազգանուն
+                  {tr("Անուն Ազգանուն", "Имя и фамилия", "Full Name")}
                 </label>
                 <input
                   type="text"
                   required
                   value={authName}
                   onChange={(e) => setAuthName(e.target.value)}
-                  placeholder="Օրինակ՝ Արամ Սարգսյան"
+                  placeholder={tr("Օրինակ՝ Արամ Սարգսյան", "Например: Арам Саргсян", "e.g. Aram Sargsyan")}
                   className="mt-1.5 min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                 />
               </div>
@@ -1780,7 +1993,9 @@ export function OrganizerWorkspaceClient({
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label className="block text-[16px] font-semibold text-slate-200">
-                  {authContactMode === "phone" ? "Հեռախոսահամար" : "Էլ․ փոստ"}
+                  {authContactMode === "phone"
+                    ? tr("Հեռախոսահամար", "Номер телефона", "Phone Number")
+                    : tr("Էլ․ փոստ", "Эл. почта", "Email")}
                 </label>
                 <div className="inline-flex rounded-xl border border-white/12 bg-[#0B0D14] p-0.5 text-[13px] font-semibold">
                   <button
@@ -1795,7 +2010,7 @@ export function OrganizerWorkspaceClient({
                         : "text-[#98A0B3] hover:text-white"
                     }`}
                   >
-                    Հեռախոս
+                    {tr("Հեռախոս", "Телефон", "Phone")}
                   </button>
                   <button
                     type="button"
@@ -1809,7 +2024,7 @@ export function OrganizerWorkspaceClient({
                         : "text-[#98A0B3] hover:text-white"
                     }`}
                   >
-                    Էլ․ փոստ
+                    {tr("Էլ․ փոստ", "Эл. почта", "Email")}
                   </button>
                 </div>
               </div>
@@ -1828,7 +2043,7 @@ export function OrganizerWorkspaceClient({
                   required
                   value={authContact}
                   onChange={(e) => setAuthContact(e.target.value)}
-                  placeholder="Օրինակ՝ aram@example.com"
+                  placeholder="aram@example.com"
                   className="min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[18px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                 />
               )}
@@ -1836,7 +2051,11 @@ export function OrganizerWorkspaceClient({
 
             <div>
               <label className="block text-[16px] font-semibold text-slate-200">
-                4-նիշ PIN կոդ (միայն թվանշաններ)
+                {tr(
+                  "4-նիշ PIN կոդ (միայն թվանշաններ)",
+                  "4-значный PIN-код (только цифры)",
+                  "4-Digit PIN (digits only)"
+                )}
               </label>
               <input
                 type="password"
@@ -1848,12 +2067,16 @@ export function OrganizerWorkspaceClient({
                 onChange={(e) =>
                   setAuthPassword(e.target.value.replace(/\D/g, "").slice(0, 4))
                 }
-                placeholder="Օրինակ՝ 2580"
+                placeholder={tr("Օրինակ՝ 2580", "Например: 2580", "e.g. 2580")}
                 className="mt-1.5 min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[20px] font-bold tracking-[0.25em] text-white placeholder:tracking-normal placeholder:font-normal placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
               />
               {authPassword.length > 0 && authPassword.length < 4 && (
                 <p className="mt-1 text-[13.5px] font-semibold text-[#E8BA6B]">
-                  Մնացել է լրացնել {4 - authPassword.length} թվանշան
+                  {tr(
+                    `Մնացել է լրացնել ${4 - authPassword.length} թվանշան`,
+                    `Осталось цифр: ${4 - authPassword.length}`,
+                    `${4 - authPassword.length} more digit(s) needed`
+                  )}
                 </p>
               )}
             </div>
@@ -1872,13 +2095,19 @@ export function OrganizerWorkspaceClient({
               {authTab === "login" ? (
                 <>
                   <KeyRound className="h-5 w-5" />
-                  <span>{authLoading ? "Մուտք..." : "Մուտք իմ պրոֆիլ"}</span>
+                  <span>
+                    {authLoading
+                      ? tr("Մուտք...", "Вход...", "Signing in...")
+                      : tr("Մուտք իմ պրոֆիլ", "Войти в профиль", "Sign In to Profile")}
+                  </span>
                 </>
               ) : (
                 <>
                   <UserPlus className="h-5 w-5" />
                   <span>
-                    {authLoading ? "Գրանցվում է..." : "Գրանցվել"}
+                    {authLoading
+                      ? tr("Գրանցվում է...", "Регистрация...", "Signing up...")
+                      : tr("Գրանցվել", "Зарегистрироваться", "Create Account")}
                   </span>
                 </>
               )}
@@ -1887,7 +2116,7 @@ export function OrganizerWorkspaceClient({
             <p className="text-center text-[14.5px] text-slate-300">
               {authTab === "login" ? (
                 <>
-                  Դեռ հաշիվ չունե՞ք․{" "}
+                  {tr("Դեռ հաշիվ չունե՞ք․", "Нет аккаунта?", "Don't have an account?")}{" "}
                   <button
                     type="button"
                     onClick={() => {
@@ -1896,12 +2125,12 @@ export function OrganizerWorkspaceClient({
                     }}
                     className="font-bold text-[#F3D192] hover:underline cursor-pointer"
                   >
-                    Գրանցվել հիմա
+                    {tr("Գրանցվել հիմա", "Зарегистрироваться", "Sign up now")}
                   </button>
                 </>
               ) : (
                 <>
-                  Արդեն գրանցվա՞ծ եք․{" "}
+                  {tr("Արդեն գրանցվա՞ծ եք․", "Уже есть аккаунт?", "Already have an account?")}{" "}
                   <button
                     type="button"
                     onClick={() => {
@@ -1910,7 +2139,7 @@ export function OrganizerWorkspaceClient({
                     }}
                     className="font-bold text-[#F3D192] hover:underline cursor-pointer"
                   >
-                    Մուտք գործել
+                    {tr("Մուտք գործել", "Войти", "Sign in")}
                   </button>
                 </>
               )}
@@ -1922,7 +2151,7 @@ export function OrganizerWorkspaceClient({
               href="/"
               className="font-medium text-slate-400 hover:text-white"
             >
-              ← Վերադառնալ գլխավոր էջ
+              ← {tr("Վերադառնալ գլխավոր էջ", "Вернуться на главную", "Back to Home")}
             </Link>
           </div>
         </div>
@@ -1934,7 +2163,11 @@ export function OrganizerWorkspaceClient({
               <div className="flex items-center gap-2">
                 <QrCode className="h-5 w-5 text-[#34D399]" />
                 <h2 className="text-[17px] font-bold text-[#FAF6EE]">
-                  Այս սարքում պահված իմ QR անցագրերը ({participations.length})
+                  {tr(
+                    `Այս սարքում պահված իմ QR անցագրերը (${participations.length})`,
+                    `Мои QR-пропуска на этом устройстве (${participations.length})`,
+                    `My Saved QR Passes on This Device (${participations.length})`
+                  )}
                 </h2>
               </div>
             </div>
@@ -1958,7 +2191,7 @@ export function OrganizerWorkspaceClient({
                       className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/14 px-3.5 text-[14px] font-bold text-[#F3D192] hover:bg-[#DBA354]/24"
                     >
                       <QrCode className="h-4 w-4" />
-                      <span>Բացել QR</span>
+                      <span>{tr("Բացել QR", "Открыть QR", "Open QR")}</span>
                     </Link>
                   )}
                 </div>
@@ -1974,16 +2207,23 @@ export function OrganizerWorkspaceClient({
               <div className="flex items-center gap-2">
                 <Link2 className="h-5 w-5 text-[#E8BA6B]" />
                 <h2 className="text-[17px] font-bold text-[#FAF6EE]">
-                  Իմ պահպանված կառավարման հղումները
+                  {tr(
+                    "Իմ պահպանված կառավարման հղումները",
+                    "Сохранённые ссылки управления",
+                    "My Saved Management Links"
+                  )}
                 </h2>
               </div>
               <span className="rounded-full border border-[#DBA354]/35 bg-[#DBA354]/12 px-2.5 py-0.5 text-[12px] font-bold text-[#F3D192]">
-                Առանց մուտքի
+                {tr("Առանց մուտքի", "Без входа", "Instant Access")}
               </span>
             </div>
             <p className="text-[14px] text-[#B8BECB]">
-              Կարող եք անմիջապես բացել այս սարքից նախկինում ստեղծված կամ բացված
-              միջոցառման կառավարման էջը։
+              {tr(
+                "Կարող եք անմիջապես բացել այս սարքից նախկինում ստեղծված կամ բացված միջոցառման կառավարման էջը։",
+                "Вы можете сразу открыть панель управления ранее созданного на этом устройстве мероприятия.",
+                "Instantly reopen the management page of events previously created or opened on this device."
+              )}
             </p>
             <div className="space-y-2.5">
               {savedManageLinks.map((item) => (
@@ -1997,7 +2237,7 @@ export function OrganizerWorkspaceClient({
                     </p>
                     {item.manage_pin && (
                       <p className="text-[13px] font-semibold text-[#ECC074]">
-                        PIN կոդ՝ {item.manage_pin}
+                        {tr("PIN կոդ՝", "PIN-код:", "PIN:")} {item.manage_pin}
                       </p>
                     )}
                   </div>
@@ -2005,7 +2245,7 @@ export function OrganizerWorkspaceClient({
                     href={`/manage/${item.manage_token}`}
                     className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#DBA354]/50 bg-[#DBA354]/15 px-3.5 text-[14.5px] font-bold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/25"
                   >
-                    <span>Բացել կաբինետը</span>
+                    <span>{tr("Բացել կաբինետը", "Открыть управление", "Open Workspace")}</span>
                     <ExternalLink className="h-4 w-4" />
                   </Link>
                 </div>
@@ -2033,22 +2273,34 @@ export function OrganizerWorkspaceClient({
             <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-transparent via-[#EF4444] to-transparent" />
             <div className="flex items-start justify-between gap-3">
               <h3 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
-                Ջնջե՞լ «{deleteTableTarget.label}»-ը
+                {tr(
+                  `Ջնջե՞լ «${localizeTableName(deleteTableTarget.label, locale)}»-ը`,
+                  `Удалить «${localizeTableName(deleteTableTarget.label, locale)}»?`,
+                  `Delete "${localizeTableName(deleteTableTarget.label, locale)}"?`
+                )}
               </h3>
               <button
                 type="button"
                 disabled={deletingTable}
                 onClick={() => setDeleteTableTarget(null)}
                 className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
-                aria-label="Փակել"
+                aria-label={tr("Փակել", "Закрыть", "Close")}
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <p className="text-[15.5px] leading-relaxed text-[#C5CBD8]">
               {deleteTableTarget.guestsCount > 0
-                ? `Այս սեղանում նշանակված է ${deleteTableTarget.guestsCount} հյուր։ Սեղանը ջնջելուց հետո նրանք կտեղափոխվեն «Սեղան չունեցող հյուրեր» բաժին։`
-                : "Վստա՞հ եք, որ ցանկանում եք ջնջել այս սեղանը ցանկից։"}
+                ? tr(
+                    `Այս սեղանում նշանակված է ${deleteTableTarget.guestsCount} հյուր։ Սեղանը ջնջելուց հետո նրանք կտեղափոխվեն «Սեղան չունեցող հյուրեր» բաժին։`,
+                    `За этим столом назначено гостей: ${deleteTableTarget.guestsCount}. После удаления они переместятся в список «Без стола».`,
+                    `${deleteTableTarget.guestsCount} guest(s) are assigned to this table. Deleting it will move them to Unassigned Guests.`
+                  )
+                : tr(
+                    "Վստա՞հ եք, որ ցանկանում եք ջնջել այս սեղանը ցանկից։",
+                    "Вы уверены, что хотите удалить этот стол из списка?",
+                    "Are you sure you want to remove this table?"
+                  )}
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               <button
@@ -2057,7 +2309,7 @@ export function OrganizerWorkspaceClient({
                 onClick={() => setDeleteTableTarget(null)}
                 className="btn-secondary-dark min-h-[50px] px-4 text-[16px] cursor-pointer"
               >
-                Չեղարկել
+                {tr("Չեղարկել", "Отмена", "Cancel")}
               </button>
               <button
                 type="button"
@@ -2065,7 +2317,9 @@ export function OrganizerWorkspaceClient({
                 onClick={handleConfirmDeleteTable}
                 className="min-h-[50px] rounded-2xl bg-[#EF4444] px-4 text-[16px] font-bold text-white transition hover:bg-[#DC2626] disabled:opacity-50 cursor-pointer"
               >
-                {deletingTable ? "Ջնջվում է..." : "Այո, ջնջել"}
+                {deletingTable
+                  ? tr("Ջնջվում է...", "Удаление...", "Deleting...")
+                  : tr("Այո, ջնջել", "Да, удалить", "Yes, Delete")}
               </button>
             </div>
           </div>
@@ -2084,7 +2338,7 @@ export function OrganizerWorkspaceClient({
           >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-[20px] font-bold text-white">
-                Վճարման կտրոն
+                {tr("Վճարման կտրոն", "Чек об оплате", "Payment Receipt")}
               </h3>
               <button
                 type="button"
@@ -2098,7 +2352,7 @@ export function OrganizerWorkspaceClient({
               <div className="space-y-3">
                 <iframe
                   src={receiptModalUrl}
-                  title="Վճարման PDF անդորրագիր"
+                  title={tr("Վճարման PDF անդորրագիր", "PDF чек оплаты", "PDF payment receipt")}
                   className="h-[65vh] w-full rounded-2xl border border-white/10 bg-white"
                 />
                 <a
@@ -2108,14 +2362,20 @@ export function OrganizerWorkspaceClient({
                   className="btn-brand flex w-full items-center justify-center gap-2 text-[16px]"
                 >
                   <ExternalLink className="h-5 w-5" />
-                  <span>Բացել PDF անդորրագիրը նոր պատուհանում</span>
+                  <span>
+                    {tr(
+                      "Բացել PDF անդորրագիրը նոր պատուհանում",
+                      "Открыть PDF чек в новом окне",
+                      "Open PDF Receipt in New Tab"
+                    )}
+                  </span>
                 </a>
               </div>
             ) : (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
                 src={receiptModalUrl}
-                alt="Վճարման կտրոն"
+                alt={tr("Վճարման կտրոն", "Чек об оплате", "Payment receipt")}
                 className="max-h-[70vh] w-full rounded-2xl object-contain bg-black/40"
               />
             )}
@@ -2129,7 +2389,7 @@ export function OrganizerWorkspaceClient({
           <BrandMark />
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {organizer && (
-              <div className="hidden md:flex flex-col text-right mr-1 leading-tight">
+              <div className="hidden lg:flex flex-col text-right mr-1 leading-tight">
                 <span className="text-[14.5px] font-bold text-white">
                   {organizer.name}
                 </span>
@@ -2138,6 +2398,7 @@ export function OrganizerWorkspaceClient({
                 </span>
               </div>
             )}
+            <LanguageSwitcher compact />
             <button
               type="button"
               onClick={() => {
@@ -2148,7 +2409,7 @@ export function OrganizerWorkspaceClient({
               }}
               disabled={refreshing}
               className="flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl border border-white/15 bg-[#121622] text-slate-200 hover:border-[#E89B54] cursor-pointer"
-              title="Թարմացնել"
+              title={tr("Թարմացնել", "Обновить", "Refresh")}
             >
               <RefreshCw
                 className={`h-4 w-4 sm:h-5 sm:w-5 ${refreshing ? "animate-spin" : ""}`}
@@ -2158,17 +2419,19 @@ export function OrganizerWorkspaceClient({
               href="/"
               className="hidden sm:inline-flex min-h-[44px] items-center rounded-xl border border-white/15 bg-[#121622] px-4 text-[15px] font-medium text-slate-200 hover:border-[#E89B54]"
             >
-              Գլխավոր էջ
+              {tr("Գլխավոր էջ", "Главная", "Home")}
             </Link>
             {workspaceMode === "organizer" && (
               <button
                 type="button"
                 onClick={handleOrganizerLogout}
                 className="inline-flex h-9 sm:h-11 items-center gap-1.5 rounded-xl border border-white/15 bg-[#121622] px-2.5 sm:px-4 text-[13px] sm:text-[15px] font-semibold text-slate-200 hover:border-[#EF4444] hover:text-[#FCA5A5] cursor-pointer"
-                title="Դուրս գալ"
+                title={tr("Դուրս գալ", "Выйти", "Sign Out")}
               >
                 <LogOut className="h-4 w-4" />
-                <span className="hidden sm:inline">Դուրս գալ</span>
+                <span className="hidden sm:inline">
+                  {tr("Դուրս գալ", "Выйти", "Sign Out")}
+                </span>
               </button>
             )}
           </div>
@@ -2200,7 +2463,7 @@ export function OrganizerWorkspaceClient({
                         </h1>
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/35 bg-[#10B981]/14 px-2.5 py-0.5 text-[12px] font-bold text-[#6EE7B7]">
                           <UserCheck className="h-3.5 w-3.5" />
-                          <span>Իմ պրոֆիլը</span>
+                          <span>{tr("Իմ պրոֆիլը", "Мой профиль", "My Profile")}</span>
                         </span>
                       </div>
 
@@ -2220,7 +2483,7 @@ export function OrganizerWorkspaceClient({
                         )}
                         {organizer.telegram_target && (
                           <span className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#0B0D13]/90 px-3 py-1 text-slate-300">
-                            Telegram՝ {organizer.telegram_target}
+                            Telegram: {organizer.telegram_target}
                           </span>
                         )}
                       </div>
@@ -2237,7 +2500,13 @@ export function OrganizerWorkspaceClient({
                       className="btn-brand inline-flex !min-h-[46px] items-center justify-center gap-2 px-4 text-[14.5px] cursor-pointer"
                     >
                       <Plus className="h-4.5 w-4.5" />
-                      <span>Ստեղծել հրավեր / միջոցառում</span>
+                      <span>
+                        {tr(
+                          "Ստեղծել հրավեր / միջոցառում",
+                          "Создать приглашение / событие",
+                          "Create Invite / Event"
+                        )}
+                      </span>
                     </button>
 
                     <button
@@ -2246,7 +2515,7 @@ export function OrganizerWorkspaceClient({
                       className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-[#DBA354]/35 bg-[#0B0D13] px-4 text-[14.5px] font-semibold text-[#FAF6EE] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/12 cursor-pointer"
                     >
                       <Edit3 className="h-4 w-4 text-[#E8BA6B]" />
-                      <span>Խմբագրել</span>
+                      <span>{tr("Խմբագրել", "Редактировать", "Edit")}</span>
                     </button>
 
                     <button
@@ -2255,7 +2524,7 @@ export function OrganizerWorkspaceClient({
                       className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-[#0B0D13] px-3.5 text-[14px] font-semibold text-slate-300 transition hover:border-[#EF4444]/60 hover:text-[#FCA5A5] cursor-pointer"
                     >
                       <LogOut className="h-4 w-4" />
-                      <span>Դուրս գալ</span>
+                      <span>{tr("Դուրս գալ", "Выйти", "Sign Out")}</span>
                     </button>
                   </div>
                 </div>
@@ -2263,7 +2532,11 @@ export function OrganizerWorkspaceClient({
                 <form onSubmit={handleSaveMyProfile} className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif-armenian text-[20px] font-bold text-[#FAF6EE]">
-                      Խմբագրել պրոֆիլը և PIN կոդը
+                      {tr(
+                        "Խմբագրել պրոֆիլը և PIN կոդը",
+                        "Редактировать профиль и PIN-код",
+                        "Edit Profile & PIN"
+                      )}
                     </h2>
                     <button
                       type="button"
@@ -2278,14 +2551,17 @@ export function OrganizerWorkspaceClient({
                   </div>
 
                   <p className="rounded-2xl border border-[#DBA354]/25 bg-[#DBA354]/[0.08] px-4 py-2.5 text-[13.5px] text-[#F3D192]">
-                    Ուղղված անունն ու հեռախոսահամարը ավտոմատ կթարմացվեն նաև
-                    հյուրերի ցանկում, Ձեր QR անցագրերում և ադմին վահանակում։
+                    {tr(
+                      "Ուղղված անունն ու հեռախոսահամարը ավտոմատ կթարմացվեն նաև հյուրերի ցանկում, Ձեր QR անցագրերում և ադմին վահանակում։",
+                      "Обновлённые имя и телефон автоматически синхронизируются в списках гостей, QR-пропусках и админ-панели.",
+                      "Updated name and phone automatically sync across your guest lists, QR passes, and admin panel."
+                    )}
                   </p>
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
                       <label className="block text-[14.5px] font-semibold text-slate-200">
-                        Անուն Ազգանուն
+                        {tr("Անուն Ազգանուն", "Имя и фамилия", "Full Name")}
                       </label>
                       <input
                         type="text"
@@ -2300,8 +2576,8 @@ export function OrganizerWorkspaceClient({
                       <div className="flex items-center justify-between">
                         <label className="block text-[14.5px] font-semibold text-slate-200">
                           {profileEditContactMode === "phone"
-                            ? "Հեռախոսահամար"
-                            : "Էլ․ փոստ"}
+                            ? tr("Հեռախոսահամար", "Номер телефона", "Phone Number")
+                            : tr("Էլ․ փոստ", "Эл. почта", "Email")}
                         </label>
                         <button
                           type="button"
@@ -2314,8 +2590,8 @@ export function OrganizerWorkspaceClient({
                           className="text-[12.5px] font-semibold text-[#E8BA6B] hover:underline cursor-pointer"
                         >
                           {profileEditContactMode === "phone"
-                            ? "Փոխել էլ․ փոստի"
-                            : "Փոխել հեռախոսահամարի"}
+                            ? tr("Փոխել էլ․ փոստի", "Указать эл. почту", "Switch to Email")
+                            : tr("Փոխել հեռախոսահամարի", "Указать телефон", "Switch to Phone")}
                         </button>
                       </div>
                       <div className="mt-1.5">
@@ -2341,7 +2617,11 @@ export function OrganizerWorkspaceClient({
 
                     <div>
                       <label className="block text-[14.5px] font-semibold text-slate-200">
-                        Նոր 4-նիշ PIN կոդ (ըստ ցանկության)
+                        {tr(
+                          "Նոր 4-նիշ PIN կոդ (ըստ ցանկության)",
+                          "Новый 4-значный PIN (необязательно)",
+                          "New 4-Digit PIN (optional)"
+                        )}
                       </label>
                       <input
                         type="password"
@@ -2353,14 +2633,22 @@ export function OrganizerWorkspaceClient({
                             e.target.value.replace(/\D/g, "").slice(0, 4)
                           )
                         }
-                        placeholder="Թողեք դատարկ, եթե չեք փոխում"
+                        placeholder={tr(
+                          "Թողեք դատարկ, եթե չեք փոխում",
+                          "Оставьте пустым, если не меняете",
+                          "Leave blank to keep current"
+                        )}
                         className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[17px] tracking-widest text-white placeholder:tracking-normal placeholder:text-[14px] placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                       />
                     </div>
 
                     <div>
                       <label className="block text-[14.5px] font-semibold text-slate-200">
-                        Կրկնել նոր 4-նիշ PIN կոդը
+                        {tr(
+                          "Կրկնել նոր 4-նիշ PIN կոդը",
+                          "Повторите новый PIN-код",
+                          "Confirm New 4-Digit PIN"
+                        )}
                       </label>
                       <input
                         type="password"
@@ -2372,14 +2660,14 @@ export function OrganizerWorkspaceClient({
                             e.target.value.replace(/\D/g, "").slice(0, 4)
                           )
                         }
-                        placeholder="Հաստատեք նոր PIN-ը"
+                        placeholder={tr("Հաստատեք նոր PIN-ը", "Подтвердите новый PIN", "Confirm new PIN")}
                         className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[17px] tracking-widest text-white placeholder:tracking-normal placeholder:text-[14px] placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                       />
                     </div>
 
                     <div>
                       <label className="block text-[14.5px] font-semibold text-slate-200">
-                        Telegram (ըստ ցանկության)
+                        {tr("Telegram (ըստ ցանկության)", "Telegram (необязательно)", "Telegram (optional)")}
                       </label>
                       <input
                         type="text"
@@ -2392,13 +2680,21 @@ export function OrganizerWorkspaceClient({
 
                     <div>
                       <label className="block text-[14.5px] font-semibold text-slate-200">
-                        Վճարման տվյալներ (ըստ ցանկության)
+                        {tr(
+                          "Վճարման տվյալներ (ըստ ցանկության)",
+                          "Реквизиты оплаты (необязательно)",
+                          "Payment Details (optional)"
+                        )}
                       </label>
                       <input
                         type="text"
                         value={profileEditPayment}
                         onChange={(e) => setProfileEditPayment(e.target.value)}
-                        placeholder="Իդրամ կամ բանկային քարտ"
+                        placeholder={tr(
+                          "Իդրամ կամ բանկային քարտ",
+                          "Idram или банковская карта",
+                          "Idram or bank card"
+                        )}
                         className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                       />
                     </div>
@@ -2419,8 +2715,8 @@ export function OrganizerWorkspaceClient({
                       <Save className="h-4 w-4" />
                       <span>
                         {savingProfile
-                          ? "Պահպանվում է..."
-                          : "Պահպանել փոփոխությունները"}
+                          ? tr("Պահպանվում է...", "Сохранение...", "Saving...")
+                          : tr("Պահպանել փոփոխությունները", "Сохранить изменения", "Save Changes")}
                       </span>
                     </button>
                     <button
@@ -2431,7 +2727,7 @@ export function OrganizerWorkspaceClient({
                       }}
                       className="btn-secondary-dark !min-h-[46px] px-5 !text-[15px] cursor-pointer"
                     >
-                      Չեղարկել
+                      {tr("Չեղարկել", "Отмена", "Cancel")}
                     </button>
                   </div>
                 </form>
@@ -2450,7 +2746,13 @@ export function OrganizerWorkspaceClient({
                 }`}
               >
                 <Sparkles className="h-4.5 w-4.5 shrink-0" />
-                <span>Իմ կազմակերպած առիթները ({events.length})</span>
+                <span>
+                  {tr(
+                    `Իմ կազմակերպած առիթները (${events.length})`,
+                    `Мои мероприятия (${events.length})`,
+                    `My Organized Events (${events.length})`
+                  )}
+                </span>
               </button>
 
               <button
@@ -2464,7 +2766,11 @@ export function OrganizerWorkspaceClient({
               >
                 <QrCode className="h-4.5 w-4.5 shrink-0" />
                 <span>
-                  Իմ մասնակցությունները և QR ({participations.length})
+                  {tr(
+                    `Իմ մասնակցությունները և QR (${participations.length})`,
+                    `Мои участия и QR (${participations.length})`,
+                    `My Participations & QR (${participations.length})`
+                  )}
                 </span>
               </button>
             </div>
@@ -2478,11 +2784,18 @@ export function OrganizerWorkspaceClient({
               {participations.length === 0 ? (
                 <div className="obsidian-glass rounded-3xl p-7 text-center space-y-2">
                   <p className="text-[18px] font-bold text-[#FAF6EE]">
-                    Դեռ մասնակցած միջոցառումներ չկան
+                    {tr(
+                      "Դեռ մասնակցած միջոցառումներ չկան",
+                      "Пока нет участий в мероприятиях",
+                      "No event participations yet"
+                    )}
                   </p>
                   <p className="text-[15px] text-slate-300">
-                    Երբ հաստատեք որևէ հրավիրատոմս որպես հյուր, Ձեր QR անցագիրն ու
-                    սեղանի տվյալները ավտոմատ կհայտնվեն այստեղ։
+                    {tr(
+                      "Երբ հաստատեք որևէ հրավիրատոմս որպես հյուր, Ձեր QR անցագիրն ու սեղանի տվյալները ավտոմատ կհայտնվեն այստեղ։",
+                      "Когда вы подтвердите приглашение как гость, ваш QR-пропуск и данные о столе автоматически появятся здесь.",
+                      "When you RSVP to an invitation as a guest, your QR pass and table details will automatically appear here."
+                    )}
                   </p>
                 </div>
               ) : (
@@ -2491,26 +2804,26 @@ export function OrganizerWorkspaceClient({
                     const statusBadge =
                       p.rsvp_status === "declined"
                         ? {
-                            label: "Չի կարող գալ",
+                            label: tr("Չի կարող գալ", "Не придёт", "Declined"),
                             cls: "bg-[#EF4444]/15 text-[#FCA5A5]",
                           }
                         : p.pass_status === "used"
                         ? {
-                            label: "Մուտք է գործել",
+                            label: tr("Մուտք է գործել", "Вошёл", "Checked In"),
                             cls: "bg-[#EF4444]/15 text-[#FCA5A5]",
                           }
                         : p.payment_status === "rejected"
                         ? {
-                            label: "Մերժված",
+                            label: tr("Մերժված", "Отклонён", "Rejected"),
                             cls: "bg-[#EF4444]/15 text-[#FCA5A5]",
                           }
                         : p.payment_status === "pending"
                         ? {
-                            label: "Սպասում է հաստատման",
+                            label: tr("Սպասում է հաստատման", "Ожидает подтверждения", "Pending"),
                             cls: "bg-[#F59E0B]/20 text-[#FCD34D]",
                           }
                         : {
-                            label: "Ակտիվ անցագիր",
+                            label: tr("Ակտիվ անցագիր", "Активный пропуск", "Active Pass"),
                             cls: "bg-[#10B981]/20 text-[#34D399]",
                           };
 
@@ -2538,13 +2851,15 @@ export function OrganizerWorkspaceClient({
                           <div className="space-y-1 text-[14.5px] text-slate-300">
                             <p className="flex items-center gap-2">
                               <User className="h-4 w-4 text-[#E8BA6B]" />
-                              <span>Հյուր՝ {p.guest_name}</span>
+                              <span>
+                                {tr("Հյուր՝", "Гость:", "Guest:")} {p.guest_name}
+                              </span>
                             </p>
                             {p.event_date && (
                               <p className="flex items-center gap-2">
                                 <Calendar className="h-4 w-4 text-[#E8BA6B]" />
                                 <span>
-                                  {formatArmenianDate(p.event_date)} •{" "}
+                                  {formatArmenianDate(p.event_date, locale)} •{" "}
                                   {formatArmenianTime(p.event_date)}
                                 </span>
                               </p>
@@ -2562,8 +2877,10 @@ export function OrganizerWorkspaceClient({
                           {p.table_number && (
                             <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DBA354]/35 bg-[#DBA354]/12 px-3 py-1.5 text-[13.5px] font-bold text-[#F3D192]">
                               <span>
-                                {p.table_number}
-                                {p.seat_number ? ` • ${p.seat_number}` : ""}
+                                {localizeTableName(p.table_number, locale)}
+                                {p.seat_number
+                                  ? ` • ${localizeSeatName(p.seat_number, locale)}`
+                                  : ""}
                               </span>
                             </div>
                           )}
@@ -2576,7 +2893,9 @@ export function OrganizerWorkspaceClient({
                               className="btn-brand flex-1 inline-flex !min-h-[44px] items-center justify-center gap-2 px-4 text-[14.5px]"
                             >
                               <QrCode className="h-4 w-4" />
-                              <span>Բացել QR անցագիրը</span>
+                              <span>
+                                {tr("Բացել QR անցագիրը", "Открыть QR-пропуск", "Open QR Pass")}
+                              </span>
                             </Link>
                           )}
                           {p.event_slug && (
@@ -2585,7 +2904,7 @@ export function OrganizerWorkspaceClient({
                               className="btn-secondary-dark inline-flex !min-h-[44px] items-center justify-center gap-1.5 px-3.5 !text-[14px]"
                             >
                               <ExternalLink className="h-4 w-4" />
-                              <span>Հրավեր</span>
+                              <span>{tr("Հրավեր", "Приглашение", "Event")}</span>
                             </Link>
                           )}
                         </div>
@@ -2599,11 +2918,18 @@ export function OrganizerWorkspaceClient({
               <div className="rounded-3xl border border-white/12 bg-[#121622] p-5 sm:p-6 space-y-4">
                 <div>
                   <h3 className="text-[18px] font-bold text-white">
-                    Գտնել անցագիր կոդով կամ այլ հեռախոսահամարով
+                    {tr(
+                      "Գտնել անցագիր կոդով կամ այլ հեռախոսահամարով",
+                      "Найти пропуск по коду или другому телефону",
+                      "Find a Pass by Code or Another Phone"
+                    )}
                   </h3>
                   <p className="mt-1 text-[14px] text-slate-300">
-                    Եթե գրանցվել եք այլ համարով կամ սարքից, մուտքագրեք անցագրի
-                    կոդը (օր․՝ HEX-2350)՝ այն Ձեր պրոֆիլին կցելու համար։
+                    {tr(
+                      "Եթե գրանցվել եք այլ համարով կամ սարքից, մուտքագրեք անցագրի կոդը (օր․՝ HEX-2350)՝ այն Ձեր պրոֆիլին կցելու համար։",
+                      "Если вы регистрировались с другого устройства, введите код пропуска (например, HEX-2350), чтобы привязать его к профилю.",
+                      "If you registered on another device, enter your pass code (e.g. HEX-2350) to link it to your profile."
+                    )}
                   </p>
                 </div>
 
@@ -2615,21 +2941,21 @@ export function OrganizerWorkspaceClient({
                     type="text"
                     value={lookupOrderCode}
                     onChange={(e) => setLookupOrderCode(e.target.value)}
-                    placeholder="Կոդ (օր․՝ HEX-2350)"
+                    placeholder={tr("Կոդ (օր․՝ HEX-2350)", "Код (напр. HEX-2350)", "Code (e.g. HEX-2350)")}
                     className="min-h-[46px] rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[15px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                   />
                   <input
                     type="text"
                     value={lookupContact}
                     onChange={(e) => setLookupContact(e.target.value)}
-                    placeholder="Կամ հեռախոսահամար"
+                    placeholder={tr("Կամ հեռախոսահամար", "Или номер телефона", "Or phone number")}
                     className="min-h-[46px] rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[15px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                   />
                   <input
                     type="text"
                     value={lookupName}
                     onChange={(e) => setLookupName(e.target.value)}
-                    placeholder="Գրանցված անունը"
+                    placeholder={tr("Գրանցված անունը", "Имя при регистрации", "Registered name")}
                     className="min-h-[46px] rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[15px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                   />
                   <div className="sm:col-span-3">
@@ -2640,7 +2966,9 @@ export function OrganizerWorkspaceClient({
                     >
                       <Search className="h-4 w-4 text-[#E8BA6B]" />
                       <span>
-                        {lookupLoading ? "Որոնվում է..." : "Գտնել անցագիրը"}
+                        {lookupLoading
+                          ? tr("Որոնվում է...", "Поиск...", "Searching...")
+                          : tr("Գտնել անցագիրը", "Найти пропуск", "Find Pass")}
                       </span>
                     </button>
                   </div>
@@ -2666,10 +2994,16 @@ export function OrganizerWorkspaceClient({
             <div className="space-y-2 text-center">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/45 bg-[#10B981]/15 px-4 py-1 text-[14px] font-bold text-[#6EE7B7]">
                 <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
-                <span>Միջոցառումը պատրաստ է</span>
+                <span>
+                  {tr("Միջոցառումը պատրաստ է", "Мероприятие готово", "Event is Ready")}
+                </span>
               </span>
               <h1 className="font-serif-armenian text-[24px] font-bold text-[#FAF6EE] sm:text-[30px]">
-                Պահպանեք Ձեր կառավարման հղումն ու PIN կոդը
+                {tr(
+                  "Պահպանեք Ձեր կառավարման հղումն ու PIN կոդը",
+                  "Сохраните ссылку управления и PIN-код",
+                  "Save Your Management Link & PIN"
+                )}
               </h1>
               <p className="text-[15.5px] leading-relaxed text-[#C5CBD8]">
                 «<strong className="text-[#FAF6EE]">{newlyCreatedEvent.title}</strong>»
@@ -2679,19 +3013,29 @@ export function OrganizerWorkspaceClient({
             {/* Պարզ բացատրություն՝ ինչ է այս հղումը */}
             <div className="rounded-2xl border border-[#DBA354]/35 bg-[#DBA354]/[0.08] p-4 text-[14.5px] leading-relaxed text-[#EDE3CF]">
               <p className="font-bold text-[#F3D192]">
-                Ի՞նչ է այս հղումը և ինչու պահպանել այն
+                {tr(
+                  "Ի՞նչ է այս հղումը և ինչու պահպանել այն",
+                  "Что это за ссылка и зачем её сохранять?",
+                  "What is this link and why save it?"
+                )}
               </p>
               <p className="mt-1 text-[#D8D0C0]">
-                Սա Ձեր անձնական կառավարման հղումն է։ Պահպանեք այն կամ ուղարկեք
-                ինքներդ Ձեզ, որպեսզի հետո ցանկացած պահի առանց գրանցվելու բացեք
-                հյուրերի ցանկը, սեղանները և QR սկաները։
+                {tr(
+                  "Սա Ձեր անձնական կառավարման հղումն է։ Պահպանեք այն կամ ուղարկեք ինքներդ Ձեզ, որպեսզի հետո ցանկացած պահի առանց գրանցվելու բացեք հյուրերի ցանկը, սեղանները և QR սկաները։",
+                  "Это ваша личная ссылка управления. Сохраните её, чтобы в любой момент без входа открывать список гостей, столы и QR-сканер.",
+                  "This is your private management link. Save it so you can open your guest list, tables, and QR scanner anytime."
+                )}
               </p>
             </div>
 
             <div className="space-y-3.5">
               <div className="rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 space-y-2.5">
                 <p className="text-[14px] font-bold text-[#F3D192]">
-                  1. Ձեր կառավարման հղումը (միայն Ձեզ համար)
+                  {tr(
+                    "1. Ձեր կառավարման հղումը (միայն Ձեզ համար)",
+                    "1. Ваша ссылка управления (только для вас)",
+                    "1. Your Management Link (private)"
+                  )}
                 </p>
                 <p className="break-all rounded-xl border border-white/10 bg-[#111522] px-3.5 py-2.5 font-mono text-[13.5px] text-[#F3D192]">
                   {`${getOrigin()}/manage/${newlyCreatedEvent.manage_token}`}
@@ -2709,12 +3053,16 @@ export function OrganizerWorkspaceClient({
                   {copiedKey === "new-magic-link" ? (
                     <>
                       <Check className="h-5 w-5 text-[#34D399]" />
-                      <span>Կառավարման հղումը պատճենված է</span>
+                      <span>
+                        {tr("Կառավարման հղումը պատճենված է", "Ссылка управления скопирована", "Management link copied")}
+                      </span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-5 w-5 text-[#E8BA6B]" />
-                      <span>Պատճենել կառավարման հղումը</span>
+                      <span>
+                        {tr("Պատճենել կառավարման հղումը", "Копировать ссылку управления", "Copy Management Link")}
+                      </span>
                     </>
                   )}
                 </button>
@@ -2724,7 +3072,7 @@ export function OrganizerWorkspaceClient({
                 <div className="rounded-2xl border border-[#DBA354]/35 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-2.5">
                   <div>
                     <p className="text-[14px] font-bold text-[#F3D192]">
-                      2. Անհատական PIN կոդ
+                      {tr("2. Անհատական PIN կոդ", "2. Личный PIN-код", "2. Personal PIN Code")}
                     </p>
                     <p className="mt-1.5 text-[32px] font-extrabold tracking-[0.22em] text-[#ECC074]">
                       {newlyCreatedEvent.manage_pin || "••••"}
@@ -2744,12 +3092,12 @@ export function OrganizerWorkspaceClient({
                       {copiedKey === "new-magic-pin" ? (
                         <>
                           <Check className="h-4 w-4 text-[#34D399]" />
-                          <span>PIN-ը պատճենված է</span>
+                          <span>{tr("PIN-ը պատճենված է", "PIN скопирован", "PIN copied")}</span>
                         </>
                       ) : (
                         <>
                           <KeyRound className="h-4 w-4 text-[#E8BA6B]" />
-                          <span>Պատճենել PIN-ը</span>
+                          <span>{tr("Պատճենել PIN-ը", "Копировать PIN", "Copy PIN")}</span>
                         </>
                       )}
                     </button>
@@ -2759,10 +3107,10 @@ export function OrganizerWorkspaceClient({
                 <div className="rounded-2xl border border-white/12 bg-[#0B0D14]/90 p-4 flex flex-col justify-between gap-2.5">
                   <div>
                     <p className="text-[14px] font-bold text-[#FAF6EE]">
-                      3. Հյուրերի հրավերի հղում
+                      {tr("3. Հյուրերի հրավերի հղում", "3. Ссылка для гостей", "3. Guest Invitation Link")}
                     </p>
                     <p className="mt-1 text-[13px] text-[#98A0B3]">
-                      Սա ուղարկում եք Ձեր հյուրերին
+                      {tr("Սա ուղարկում եք Ձեր հյուրերին", "Отправьте эту ссылку гостям", "Share this link with your guests")}
                     </p>
                   </div>
                   <button
@@ -2778,12 +3126,16 @@ export function OrganizerWorkspaceClient({
                     {copiedKey === "new-guest-link" ? (
                       <>
                         <Check className="h-4 w-4 text-[#34D399]" />
-                        <span>Հյուրերի հղումը պատճենված է</span>
+                        <span>
+                          {tr("Հյուրերի հղումը պատճենված է", "Ссылка для гостей скопирована", "Guest link copied")}
+                        </span>
                       </>
                     ) : (
                       <>
                         <Link2 className="h-4 w-4 text-[#E8BA6B]" />
-                        <span>Պատճենել հյուրերի հղումը</span>
+                        <span>
+                          {tr("Պատճենել հյուրերի հղումը", "Копировать ссылку для гостей", "Copy Guest Link")}
+                        </span>
                       </>
                     )}
                   </button>
@@ -2805,11 +3157,15 @@ export function OrganizerWorkspaceClient({
                 }}
                 className="btn-brand flex min-h-[58px] w-full items-center justify-center gap-2 text-[19px] font-extrabold cursor-pointer"
               >
-                <span>Անցնել միջոցառմանը</span>
+                <span>{tr("Անցնել միջոցառմանը", "Перейти к мероприятию", "Go to Event")}</span>
                 <ArrowRight className="h-5.5 w-5.5" />
               </button>
               <p className="text-[13.5px] text-[#98A0B3]">
-                Սեղմեք՝ Ձեր միջոցառման կառավարման էջը բացելու համար
+                {tr(
+                  "Սեղմեք՝ Ձեր միջոցառման կառավարման էջը բացելու համար",
+                  "Нажмите, чтобы открыть панель управления событием",
+                  "Tap to open your event management dashboard"
+                )}
               </p>
             </div>
           </section>
@@ -2821,18 +3177,26 @@ export function OrganizerWorkspaceClient({
             <div>
               {workspaceMode === "manage_token" && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DBA354]/40 bg-[#DBA354]/12 px-3.5 py-1 text-[13.5px] font-semibold text-[#F3D192]">
-                  Ձեր հրավերի կառավարման էջը
+                  {tr(
+                    "Ձեր հրավերի կառավարման էջը",
+                    "Панель управления приглашением",
+                    "Your Event Management Page"
+                  )}
                 </span>
               )}
               <h2 className="font-serif-armenian mt-1 text-[24px] font-bold text-[#FAF6EE] sm:text-[32px]">
                 {activeEvent
                   ? activeEvent.title
-                  : "Ստեղծեք Ձեր առաջին հրավերը"}
+                  : tr(
+                      "Ստեղծեք Ձեր առաջին հրավերը",
+                      "Создайте ваше первое приглашение",
+                      "Create Your First Invitation"
+                    )}
               </h2>
               {activeEvent && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[15.5px] text-[#B8BECB]">
                   <span>
-                    {formatArmenianDate(activeEvent.event_date)} •{" "}
+                    {formatArmenianDate(activeEvent.event_date, locale)} •{" "}
                     {formatArmenianTime(activeEvent.event_date)} •{" "}
                     {activeEvent.location_name}
                   </span>
@@ -2856,24 +3220,46 @@ export function OrganizerWorkspaceClient({
                           ? "border-[#10B981]/45 bg-[#10B981]/14 text-[#6EE7B7] hover:bg-[#10B981]/22"
                           : "border-white/15 bg-white/[0.06] text-slate-300 hover:border-[#DBA354]/55 hover:text-[#F3D192]"
                       }`}
-                      title="Սեղմեք՝ Հանրային (Public) և Փակ (Private) ռեժիմները փոխելու համար"
+                      title={tr(
+                        "Սեղմեք՝ Հանրային (Public) և Փակ (Private) ռեժիմները փոխելու համար",
+                        "Нажмите, чтобы переключить Публичный / Закрытый режим",
+                        "Click to toggle Public / Private visibility"
+                      )}
                     >
                       {activeEvent.is_public ? (
                         <>
                           <Globe className="h-3.5 w-3.5" />
-                          <span>Հանրային (Public • Գլխավոր էջում)</span>
+                          <span>
+                            {tr(
+                              "Հանրային (Public • Գլխավոր էջում)",
+                              "Публичное (Public • На главной)",
+                              "Public (Shown on Homepage)"
+                            )}
+                          </span>
                         </>
                       ) : (
                         <>
                           <Lock className="h-3.5 w-3.5" />
-                          <span>Փակ (Private • Միայն հղումով)</span>
+                          <span>
+                            {tr(
+                              "Փակ (Private • Միայն հղումով)",
+                              "Закрытое (Private • По ссылке)",
+                              "Private (Link Only)"
+                            )}
+                          </span>
                         </>
                       )}
                     </button>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-[12.5px] font-bold text-slate-300">
                       <Lock className="h-3.5 w-3.5 text-[#E8BA6B]" />
-                      <span>Փակ հրավեր (Միայն հղումով)</span>
+                      <span>
+                        {tr(
+                          "Փակ հրավեր (Միայն հղումով)",
+                          "Закрытое приглашение (По ссылке)",
+                          "Private Invite (Link Only)"
+                        )}
+                      </span>
                     </span>
                   )}
                 </div>
@@ -2901,7 +3287,7 @@ export function OrganizerWorkspaceClient({
         {/* 3 ՀՍՏԱԿ, ՉԾԱՆՐԱԲԵՌՆՎԱԾ ԲԱԺԻՆ (Ընդհանուր / Հյուրեր ու Սեղաններ / QR ստուգում) */}
         {activeEvent && (
           <nav
-            aria-label="Կաբինետի բաժիններ"
+            aria-label={tr("Կաբինետի բաժիններ", "Разделы управления", "Workspace tabs")}
             className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#DBA354]/22 bg-[#10131C]/92 p-1.5 sm:gap-2 sm:p-2"
           >
             <button
@@ -2914,7 +3300,9 @@ export function OrganizerWorkspaceClient({
               }`}
             >
               <LayoutDashboard className="h-4.5 w-4.5 shrink-0" />
-              <span className="text-center leading-tight">Ընդհանուր</span>
+              <span className="text-center leading-tight">
+                {tr("Ընդհանուր", "Обзор", "Overview")}
+              </span>
             </button>
 
             <button
@@ -2928,7 +3316,7 @@ export function OrganizerWorkspaceClient({
             >
               <Users className="h-4.5 w-4.5 shrink-0" />
               <span className="text-center leading-tight">
-                Հյուրեր ու Սեղաններ
+                {tr("Հյուրեր ու Սեղաններ", "Гости и столы", "Guests & Tables")}
               </span>
               {liveStats.pendingPayments > 0 && (
                 <span className="rounded-full bg-[#090A0E]/85 px-1.5 py-0.5 text-[11px] font-extrabold text-[#F3D192]">
@@ -2947,7 +3335,9 @@ export function OrganizerWorkspaceClient({
               }`}
             >
               <ScanLine className="h-4.5 w-4.5 shrink-0" />
-              <span className="text-center leading-tight">QR ստուգում</span>
+              <span className="text-center leading-tight">
+                {tr("QR ստուգում", "QR-проверка", "QR Check-in")}
+              </span>
             </button>
           </nav>
         )}
@@ -2957,43 +3347,51 @@ export function OrganizerWorkspaceClient({
           <div className="space-y-6">
             <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
               <div className="obsidian-subcard rounded-2xl p-5">
-                <p className="text-[15px] font-medium text-[#B8BECB]">Կգան</p>
+                <p className="text-[15px] font-medium text-[#B8BECB]">
+                  {tr("Կգան", "Придут", "Attending")}
+                </p>
                 <p className="mt-1 text-[34px] font-extrabold text-[#5EEAD4]">
                   {liveStats.confirmedGuests}
                 </p>
-                <p className="text-[13.5px] text-[#98A0B3]">հաստատած հյուր</p>
+                <p className="text-[13.5px] text-[#98A0B3]">
+                  {tr("հաստատած հյուր", "подтверждено", "confirmed guests")}
+                </p>
               </div>
 
               <div className="obsidian-subcard rounded-2xl p-5">
                 <p className="text-[15px] font-medium text-[#B8BECB]">
-                  Ազատ տեղ
+                  {tr("Ազատ տեղ", "Свободно мест", "Seats Left")}
                 </p>
                 <p className="mt-1 text-[34px] font-extrabold text-[#ECC074]">
                   {liveStats.remainingSeats}
                 </p>
                 <p className="text-[13.5px] text-[#98A0B3]">
-                  ընդհանուր {activeEvent.total_capacity}-ից
+                  {tr(
+                    `ընդհանուր ${activeEvent.total_capacity}-ից`,
+                    `из ${activeEvent.total_capacity} всего`,
+                    `of ${activeEvent.total_capacity} total`
+                  )}
                 </p>
               </div>
 
               <div className="obsidian-subcard rounded-2xl border-[#10B981]/30 p-5">
                 <p className="flex items-center gap-1.5 text-[15px] font-medium text-[#C5CBD8]">
                   <UserCheck className="h-4.5 w-4.5 text-[#34D399]" />
-                  <span>Արդեն եկել են</span>
+                  <span>{tr("Արդեն եկել են", "Уже пришли", "Checked In")}</span>
                 </p>
                 <p className="mt-1 text-[34px] font-extrabold text-[#FAF6EE]">
                   {liveStats.checkedInGuests}
                 </p>
                 <p className="text-[13.5px] text-[#98A0B3]">
-                  մուտք գործած հյուր
+                  {tr("մուտք գործած հյուր", "вошедших гостей", "arrived guests")}
                 </p>
               </div>
 
               <div className="obsidian-subcard rounded-2xl p-5">
                 <p className="text-[15px] font-medium text-[#B8BECB]">
                   {activeEvent.mode === "invitation"
-                    ? "Չեն կարող գալ"
-                    : "Սպասվող վճարում"}
+                    ? tr("Չեն կարող գալ", "Не придут", "Declined")
+                    : tr("Սպասվող վճարում", "Ожидает оплаты", "Pending Payments")}
                 </p>
                 <p className="mt-1 text-[34px] font-extrabold text-[#F3D192]">
                   {activeEvent.mode === "invitation"
@@ -3002,8 +3400,8 @@ export function OrganizerWorkspaceClient({
                 </p>
                 <p className="text-[13.5px] text-[#98A0B3]">
                   {activeEvent.mode === "invitation"
-                    ? "պատասխանած հյուր"
-                    : "հաստատման սպասող"}
+                    ? tr("պատասխանած հյուր", "ответили", "responded")
+                    : tr("հաստատման սպասող", "на проверке", "awaiting approval")}
                 </p>
               </div>
             </div>
@@ -3013,10 +3411,18 @@ export function OrganizerWorkspaceClient({
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-[20px] font-bold text-[#FAF6EE]">
-                    Ուղարկել հրավերը հյուրերին
+                    {tr(
+                      "Ուղարկել հրավերը հյուրերին",
+                      "Отправить приглашение гостям",
+                      "Share Event with Guests"
+                    )}
                   </h2>
                   <p className="text-[15.5px] text-[#B8BECB]">
-                    Պատճենեք հղումը կամ միանգամից ուղարկեք WhatsApp-ով։
+                    {tr(
+                      "Պատճենեք հղումը կամ միանգամից ուղարկեք WhatsApp-ով։",
+                      "Скопируйте ссылку или сразу отправьте в WhatsApp.",
+                      "Copy the link or share directly via WhatsApp."
+                    )}
                   </p>
                 </div>
 
@@ -3027,8 +3433,12 @@ export function OrganizerWorkspaceClient({
                 >
                   <span>
                     {showMoreTools
-                      ? "Թաքցնել լրացուցիչը"
-                      : "Լրացուցիչ (ոճ, անվանական հղում...)"}
+                      ? tr("Թաքցնել լրացուցիչը", "Скрыть доп. настройки", "Hide Extra Tools")
+                      : tr(
+                          "Լրացուցիչ (ոճ, անվանական հղում...)",
+                          "Дополнительно (стиль, именная ссылка...)",
+                          "More Tools (theme, named invite...)"
+                        )}
                   </span>
                   <ChevronDown
                     className={`h-4 w-4 text-[#E8BA6B] transition-transform duration-200 ${
@@ -3048,12 +3458,14 @@ export function OrganizerWorkspaceClient({
                   {copiedKey === "guest" ? (
                     <>
                       <Check className="h-5 w-5" />
-                      <span>Հղումը պատճենված է</span>
+                      <span>{tr("Հղումը պատճենված է", "Ссылка скопирована", "Link Copied")}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="h-5 w-5" />
-                      <span>Պատճենել հրավերի հղումը</span>
+                      <span>
+                        {tr("Պատճենել հրավերի հղումը", "Копировать ссылку", "Copy Invite Link")}
+                      </span>
                     </>
                   )}
                 </button>
@@ -3065,7 +3477,9 @@ export function OrganizerWorkspaceClient({
                   className="flex min-h-[56px] items-center justify-center gap-2 rounded-2xl border border-[#10B981]/50 bg-[#10B981]/20 px-5 text-[17px] font-bold text-[#6EE7B7] transition hover:border-[#10B981] hover:bg-[#10B981]/30"
                 >
                   <MessageCircle className="h-5 w-5" />
-                  <span>Ուղարկել WhatsApp-ով</span>
+                  <span>
+                    {tr("Ուղարկել WhatsApp-ով", "Отправить в WhatsApp", "Share on WhatsApp")}
+                  </span>
                 </a>
 
                 <Link
@@ -3074,7 +3488,9 @@ export function OrganizerWorkspaceClient({
                   className="btn-secondary-dark flex min-h-[56px] items-center justify-center gap-2 px-5 text-[17px]"
                 >
                   <ExternalLink className="h-5 w-5 text-[#E8BA6B]" />
-                  <span>Դիտել հրավիրատոմսը</span>
+                  <span>
+                    {tr("Դիտել հրավիրատոմսը", "Открыть страницу", "View Event Page")}
+                  </span>
                 </Link>
               </div>
 
@@ -3090,7 +3506,9 @@ export function OrganizerWorkspaceClient({
                       className="flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-[#0B0D14]/85 px-4 text-[15.5px] font-semibold text-[#D8DCE6] transition hover:border-[#DBA354]/60 hover:text-[#FAF6EE]"
                     >
                       <Send className="h-4.5 w-4.5 text-[#60A5FA]" />
-                      <span>Ուղարկել Telegram-ով</span>
+                      <span>
+                        {tr("Ուղարկել Telegram-ով", "Отправить в Telegram", "Share on Telegram")}
+                      </span>
                     </a>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -3102,12 +3520,18 @@ export function OrganizerWorkspaceClient({
                         {copiedKey === "manage" ? (
                           <>
                             <Check className="h-4.5 w-4.5 text-[#34D399]" />
-                            <span>Հղումը պատճենված է</span>
+                            <span>{tr("Հղումը պատճենված է", "Ссылка скопирована", "Link Copied")}</span>
                           </>
                         ) : (
                           <>
                             <Link2 className="h-4.5 w-4.5" />
-                            <span>Պատճենել հղումը (Magic Link)</span>
+                            <span>
+                              {tr(
+                                "Պատճենել հղումը (Magic Link)",
+                                "Копировать Magic Link",
+                                "Copy Magic Link"
+                              )}
+                            </span>
                           </>
                         )}
                       </button>
@@ -3118,13 +3542,13 @@ export function OrganizerWorkspaceClient({
                             handleCopy(activeEvent.manage_pin || "", "manage-pin")
                           }
                           className="inline-flex min-h-[50px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D14]/90 px-4 text-[15px] font-bold text-[#ECC074] hover:border-[#E8BA6B] cursor-pointer"
-                          title="Պատճենել PIN կոդը"
+                          title={tr("Պատճենել PIN կոդը", "Копировать PIN", "Copy PIN")}
                         >
                           <KeyRound className="h-4 w-4" />
                           <span>
                             {copiedKey === "manage-pin"
-                              ? "Պատճենված է"
-                              : `PIN՝ ${activeEvent.manage_pin}`}
+                              ? tr("Պատճենված է", "Скопировано", "Copied")
+                              : `PIN: ${activeEvent.manage_pin}`}
                           </span>
                         </button>
                       )}
@@ -3134,14 +3558,22 @@ export function OrganizerWorkspaceClient({
                   {/* Անվանական հրավեր-հղման ստեղծում */}
                   <div className="rounded-2xl border border-white/[0.08] bg-[#0B0D14]/80 p-4">
                     <p className="text-[16px] font-bold text-[#FAF6EE]">
-                      Անվանական հրավեր («Սիրելի [Անուն],» դիմելաձևով)
+                      {tr(
+                        "Անվանական հրավեր («Սիրելի [Անուն],» դիմելաձևով)",
+                        "Именное приглашение («Дорогой(ая) [Имя],»)",
+                        'Personalized Invite ("Dear [Name],")'
+                      )}
                     </p>
                     <div className="mt-3 flex flex-col gap-2.5 md:flex-row">
                       <input
                         type="text"
                         value={namedGuestInput}
                         onChange={(e) => setNamedGuestInput(e.target.value)}
-                        placeholder="Գրեք հյուրի անունը, օր․՝ Արմեն և Գայանե"
+                        placeholder={tr(
+                          "Գրեք հյուրի անունը, օր․՝ Արմեն և Գայանե",
+                          "Введите имя гостя, напр. Армен и Гаяне",
+                          "Enter guest name, e.g. Armen & Gayane"
+                        )}
                         className="min-h-[52px] flex-1 rounded-xl border border-white/15 bg-[#10131C] px-4 text-[17px] text-[#FAF6EE] placeholder:text-[#6F778B] focus:border-[#E8BA6B] focus:outline-none"
                       />
                       <button
@@ -3156,8 +3588,12 @@ export function OrganizerWorkspaceClient({
                         className="min-h-[52px] rounded-xl border border-[#DBA354]/55 bg-[#DBA354]/14 px-5 text-[16px] font-bold text-[#F3D192] hover:bg-[#DBA354]/22 disabled:opacity-45 cursor-pointer"
                       >
                         {copiedKey === "named-guest"
-                          ? "Պատճենված է ✓"
-                          : "Պատճենել անվանական հղումը"}
+                          ? tr("Պատճենված է ✓", "Скопировано ✓", "Copied ✓")
+                          : tr(
+                              "Պատճենել անվանական հղումը",
+                              "Копировать именную ссылку",
+                              "Copy Named Link"
+                            )}
                       </button>
                       {namedGuestInput.trim() && (
                         <a
@@ -3178,7 +3614,9 @@ export function OrganizerWorkspaceClient({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-[16px] font-bold text-[#FAF6EE]">
                         <Palette className="h-5 w-5 text-[#E8BA6B]" />
-                        <span>Հրավիրատոմսի ոճը</span>
+                        <span>
+                          {tr("Հրավիրատոմսի ոճը", "Стиль оформления", "Visual Theme")}
+                        </span>
                       </div>
                       <button
                         type="button"
@@ -3188,15 +3626,15 @@ export function OrganizerWorkspaceClient({
                         <CreditCard className="h-4 w-4 text-[#E8BA6B]" />
                         <span>
                           {showSettingsDrawer
-                            ? "Թաքցնել վճարման տվյալները"
-                            : "Վճարման տվյալներ և Telegram"}
+                            ? tr("Թաքցնել վճարման տվյալները", "Скрыть реквизиты", "Hide Payment Settings")
+                            : tr("Վճարման տվյալներ և Telegram", "Оплата и Telegram", "Payment & Telegram")}
                         </span>
                       </button>
                     </div>
 
                     {/* 3 ոճային տարբերակների 1-click փոխիչ */}
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      {EVENT_THEME_LIST.map((t) => {
+                      {localizedThemes.map((t) => {
                         const selected =
                           (activeEvent.theme_preset || "classic_aristocratic") ===
                           t.id;
@@ -3220,14 +3658,16 @@ export function OrganizerWorkspaceClient({
                                 color: t.swatchText,
                               }}
                             >
-                              Աա
+                              {tr("Աա", "Аа", "Aa")}
                             </span>
                             <div className="min-w-0">
                               <p className="truncate text-[15px] font-bold text-[#FAF6EE]">
                                 {t.name}
                               </p>
                               <p className="truncate text-[12px] text-[#98A0B3]">
-                                {selected ? "Ակտիվ ոճ" : "Ընտրել"}
+                                {selected
+                                  ? tr("Ակտիվ ոճ", "Активный стиль", "Active Theme")
+                                  : tr("Ընտրել", "Выбрать", "Select")}
                               </p>
                             </div>
                           </button>
@@ -3243,7 +3683,11 @@ export function OrganizerWorkspaceClient({
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div>
                             <label className="block text-[15px] font-semibold text-[#D8DCE6]">
-                              Վճարման տվյալներ (Idram կամ բանկային քարտ)
+                              {tr(
+                                "Վճարման տվյալներ (Idram կամ բանկային քարտ)",
+                                "Реквизиты оплаты (Idram или банковская карта)",
+                                "Payment Details (Idram or Bank Card)"
+                              )}
                             </label>
                             <textarea
                               rows={3}
@@ -3251,14 +3695,22 @@ export function OrganizerWorkspaceClient({
                               onChange={(e) =>
                                 setEditPaymentDetails(e.target.value)
                               }
-                              placeholder="Օրինակ՝ Իդրամ՝ 104829510 կամ քարտի համարը և ստացողի անունը"
+                              placeholder={tr(
+                                "Օրինակ՝ Իդրամ՝ 104829510 կամ քարտի համարը և ստացողի անունը",
+                                "Например: Idram 104829510 или номер карты и имя получателя",
+                                "e.g. Idram 104829510 or card number and recipient name"
+                              )}
                               className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#10131C] p-3 text-[16px] text-[#FAF6EE] placeholder:text-[#6F778B] focus:border-[#E8BA6B] focus:outline-none"
                             />
                           </div>
 
                           <div>
                             <label className="block text-[15px] font-semibold text-[#D8DCE6]">
-                              Ձեր Telegram-ը ծանուցումների համար
+                              {tr(
+                                "Ձեր Telegram-ը ծանուցումների համար",
+                                "Ваш Telegram для уведомлений",
+                                "Your Telegram for Notifications"
+                              )}
                             </label>
                             <input
                               type="text"
@@ -3266,12 +3718,19 @@ export function OrganizerWorkspaceClient({
                               onChange={(e) =>
                                 setEditTelegramTarget(e.target.value)
                               }
-                              placeholder="Օրինակ՝ 512345678 կամ @anun"
+                              placeholder={tr(
+                                "Օրինակ՝ 512345678 կամ @anun",
+                                "Например: 512345678 или @username",
+                                "e.g. 512345678 or @username"
+                              )}
                               className="mt-1.5 min-h-[52px] w-full rounded-xl border border-white/15 bg-[#10131C] px-3.5 text-[16px] text-[#FAF6EE] placeholder:text-[#6F778B] focus:border-[#E8BA6B] focus:outline-none"
                             />
                             <p className="mt-1.5 text-[13px] text-[#98A0B3]">
-                              Թվային Chat ID նշելու դեպքում վճարման հաստատման
-                              հաղորդագրությունն ուղարկվում է անմիջապես Ձեզ։
+                              {tr(
+                                "Թվային Chat ID նշելու դեպքում վճարման հաստատման հաղորդագրությունն ուղարկվում է անմիջապես Ձեզ։",
+                                "При указании числового Chat ID уведомления об оплате приходят прямо вам.",
+                                "If you provide a numeric Chat ID, payment notifications are sent directly to you."
+                              )}
                             </p>
                           </div>
                         </div>
@@ -3283,8 +3742,8 @@ export function OrganizerWorkspaceClient({
                             className="btn-brand px-6 text-[16px] cursor-pointer"
                           >
                             {savingSettings
-                              ? "Պահպանվում է..."
-                              : "Պահպանել կարգավորումները"}
+                              ? tr("Պահպանվում է...", "Сохранение...", "Saving...")
+                              : tr("Պահպանել կարգավորումները", "Сохранить настройки", "Save Settings")}
                           </button>
                           {settingsSavedMsg && (
                             <span className="text-[15px] font-semibold text-[#34D399]">
@@ -3315,7 +3774,9 @@ export function OrganizerWorkspaceClient({
                 }`}
               >
                 <Users className="h-4.5 w-4.5" />
-                <span>Հյուրերի ցանկ ({activeBookings.length})</span>
+                <span>
+                  {tr("Հյուրերի ցանկ", "Список гостей", "Guest List")} ({activeBookings.length})
+                </span>
               </button>
               <button
                 type="button"
@@ -3327,7 +3788,9 @@ export function OrganizerWorkspaceClient({
                 }`}
               >
                 <TableProperties className="h-4.5 w-4.5" />
-                <span>Սեղան ({tableDistribution.tables.length})</span>
+                <span>
+                  {tr("Սեղան", "Столы", "Tables")} ({tableDistribution.tables.length})
+                </span>
               </button>
             </div>
 
@@ -3335,7 +3798,7 @@ export function OrganizerWorkspaceClient({
               <div className="space-y-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <h2 className="text-[22px] font-bold text-[#FAF6EE]">
-                    Հյուրերի ցանկ ({activeBookings.length})
+                    {tr("Հյուրերի ցանկ", "Список гостей", "Guest List")} ({activeBookings.length})
                   </h2>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
@@ -3345,7 +3808,7 @@ export function OrganizerWorkspaceClient({
                   className="btn-secondary-dark inline-flex items-center justify-center gap-2 px-5 text-[16px] disabled:opacity-45 cursor-pointer"
                 >
                   <Printer className="h-5 w-5 text-[#E8BA6B]" />
-                  <span>Տպել ցուցակը</span>
+                  <span>{tr("Տպել ցուցակը", "Печать списка", "Print List")}</span>
                 </button>
                 <button
                   type="button"
@@ -3354,7 +3817,9 @@ export function OrganizerWorkspaceClient({
                   className="btn-secondary-dark inline-flex items-center justify-center gap-2 px-5 text-[16px] disabled:opacity-45 cursor-pointer"
                 >
                   <Download className="h-5 w-5 text-[#E8BA6B]" />
-                  <span>Ներբեռնել ցուցակը (Excel)</span>
+                  <span>
+                    {tr("Ներբեռնել ցուցակը (Excel)", "Экспорт в Excel (CSV)", "Export List (Excel)")}
+                  </span>
                 </button>
               </div>
             </div>
@@ -3367,17 +3832,17 @@ export function OrganizerWorkspaceClient({
                     [
                       {
                         id: "all",
-                        label: "Բոլորը",
+                        label: tr("Բոլորը", "Все", "All"),
                         count: activeBookings.length,
                       },
                       {
                         id: "assigned",
-                        label: "Տեղ նշանակված",
+                        label: tr("Տեղ նշանակված", "С местом", "Assigned"),
                         count: tableDistribution.assignedCount,
                       },
                       {
                         id: "unassigned",
-                        label: "Դեռ տեղ չունեցող",
+                        label: tr("Դեռ տեղ չունեցող", "Без места", "Unassigned"),
                         count: tableDistribution.unassigned.length,
                       },
                     ] as const
@@ -3409,8 +3874,11 @@ export function OrganizerWorkspaceClient({
                   })}
                 </div>
                 <p className="px-2 text-[13.5px] text-[#98A0B3]">
-                  Սեղանի և աթոռի համարները երևում են միայն կաբինետում և մուտքի
-                  սկաներում
+                  {tr(
+                    "Սեղանի և աթոռի համարները երևում են միայն կաբինետում և մուտքի սկաներում",
+                    "Номера столов и стульев видны только здесь и в QR-сканере",
+                    "Table and seat numbers are only shown here and in the door scanner"
+                  )}
                 </p>
               </div>
             )}
@@ -3423,7 +3891,7 @@ export function OrganizerWorkspaceClient({
                   type="button"
                   onClick={() => setSeatingError(null)}
                   className="rounded-lg p-1 text-[#FCA5A5] hover:bg-white/10 cursor-pointer"
-                  aria-label="Փակել"
+                  aria-label={tr("Փակել", "Закрыть", "Close")}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -3432,14 +3900,25 @@ export function OrganizerWorkspaceClient({
 
             {activeBookings.length === 0 ? (
               <div className="obsidian-glass rounded-3xl p-10 text-center text-[18px] text-[#B8BECB]">
-                Դեռ պատասխանած հյուրեր չկան։ Ուղարկեք հրավերի հղումը WhatsApp-ով
-                կամ Telegram-ով։
+                {tr(
+                  "Դեռ պատասխանած հյուրեր չկան։ Ուղարկեք հրավերի հղումը WhatsApp-ով կամ Telegram-ով։",
+                  "Гостей пока нет. Отправьте ссылку-приглашение через WhatsApp или Telegram.",
+                  "No guest responses yet. Share your event link via WhatsApp or Telegram."
+                )}
               </div>
             ) : filteredGuestBookings.length === 0 ? (
               <div className="obsidian-glass rounded-3xl p-8 text-center text-[17px] text-[#B8BECB]">
                 {seatingFilter === "unassigned"
-                  ? "Հիանալի է — բոլոր մասնակիցներն արդեն ունեն նշանակված տեղ։"
-                  : "Այս ֆիլտրով հյուրեր չեն գտնվել։"}
+                  ? tr(
+                      "Հիանալի է — բոլոր մասնակիցներն արդեն ունեն նշանակված տեղ։",
+                      "Отлично — все гости уже рассажены по столам.",
+                      "Great — all guests have been assigned seats."
+                    )
+                  : tr(
+                      "Այս ֆիլտրով հյուրեր չեն գտնվել։",
+                      "По этому фильтру гостей не найдено.",
+                      "No guests found for this filter."
+                    )}
               </div>
             ) : (
               <div className="space-y-3.5">
@@ -3475,20 +3954,24 @@ export function OrganizerWorkspaceClient({
                               #{booking.order_code}
                             </span>
                             <span className="rounded-lg bg-white/[0.08] px-2.5 py-0.5 text-[14px] font-semibold text-[#D4D8E2]">
-                              {booking.guests_count} հյուր
+                              {tr(
+                                `${booking.guests_count} հյուր`,
+                                `${booking.guests_count} гость`,
+                                `${booking.guests_count} guest`
+                              )}
                             </span>
                             {booking.table_number && (
                               <span className="rounded-lg border border-[#DBA354]/45 bg-[#DBA354]/14 px-2.5 py-0.5 text-[14px] font-bold text-[#F3D192]">
-                                {booking.table_number}
+                                {localizeTableName(booking.table_number, locale)}
                                 {booking.seat_number
-                                  ? ` • Աթոռ № ${booking.seat_number}`
+                                  ? ` • ${localizeSeatName(booking.seat_number, locale)}`
                                   : ""}
                               </span>
                             )}
                           </div>
                           {booking.guest_contact && (
                             <p className="mt-1 text-[15px] text-[#98A0B3] break-words">
-                              Կապ՝ {booking.guest_contact}
+                              {tr("Կապ՝", "Контакт:", "Contact:")} {booking.guest_contact}
                               {booking.slot_label
                                 ? ` • ${booking.slot_label}`
                                 : ""}
@@ -3499,28 +3982,28 @@ export function OrganizerWorkspaceClient({
                         <div className="flex flex-wrap items-center gap-2">
                           {booking.rsvp_status === "declined" ? (
                             <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1 text-[14px] font-bold text-[#FCA5A5]">
-                              Չի կարող գալ
+                              {tr("Չի կարող գալ", "Не придёт", "Declined")}
                             </span>
                           ) : booking.pass_status === "used" ? (
                             <span className="rounded-full bg-[#10B981]/20 px-3.5 py-1 text-[14px] font-bold text-[#34D399]">
-                              Ներկա է (QR սկանավորված)
+                              {tr("Ներկա է (QR սկանավորված)", "Пришёл (QR отсканирован)", "Checked In (QR)")}
                             </span>
                           ) : booking.payment_status === "rejected" ? (
                             <span className="rounded-full bg-[#EF4444]/15 px-3.5 py-1 text-[14px] font-bold text-[#FCA5A5]">
-                              Մերժված է
+                              {tr("Մերժված է", "Отклонён", "Rejected")}
                             </span>
                           ) : isLockExpired ? (
                             <span className="rounded-full bg-white/10 px-3.5 py-1 text-[14px] font-bold text-slate-300">
-                              Ժամկետն ավարտվել է
+                              {tr("Ժամկետն ավարտվել է", "Срок истёк", "Expired")}
                             </span>
                           ) : booking.payment_status === "pending" ? (
                             <span className="rounded-full bg-[#F59E0B]/20 px-3.5 py-1 text-[14px] font-bold text-[#FCD34D]">
-                              Սպասում է հաստատման •{" "}
-                              {formatAmd(booking.total_amount_amd)}
+                              {tr("Սպասում է հաստատման", "Ожидает подтверждения", "Pending Approval")} •{" "}
+                              {formatAmd(booking.total_amount_amd, locale)}
                             </span>
                           ) : (
                             <span className="rounded-full bg-[#10B981]/15 px-3.5 py-1 text-[14px] font-bold text-[#34D399]">
-                              Հաստատված է
+                              {tr("Հաստատված է", "Подтверждён", "Confirmed")}
                             </span>
                           )}
                         </div>
@@ -3555,13 +4038,16 @@ export function OrganizerWorkspaceClient({
                                   seat_number: keepSeat,
                                 });
                               }}
-                              aria-label={`Սեղանի համար՝ ${booking.guest_name}`}
+                              aria-label={`${tr("Սեղան", "Стол", "Table")} ${booking.guest_name}`}
                               className="min-h-[48px] rounded-xl border border-[#DBA354]/40 bg-[#0B0D14] px-3.5 text-[15.5px] font-semibold text-[#FAF6EE] transition focus:border-[#E8BA6B] focus:outline-none"
                             >
-                              <option value="">Սեղան № — ընտրել</option>
+                              <option value="">
+                                {tr("Սեղան № — ընտրել", "Стол № — выбрать", "Table # — select")}
+                              </option>
                               {tableDistribution.tables.map((t) => (
                                 <option key={t.label} value={t.label}>
-                                  {t.label} ({t.occupied}/{t.capacity} զբաղված)
+                                  {localizeTableName(t.label, locale)} ({t.occupied}/{t.capacity}{" "}
+                                  {tr("զբաղված", "занято", "used")})
                                 </option>
                               ))}
                             </select>
@@ -3575,13 +4061,13 @@ export function OrganizerWorkspaceClient({
                                   seat_number: e.target.value || null,
                                 })
                               }
-                              aria-label={`Աթոռի համար՝ ${booking.guest_name}`}
+                              aria-label={`${tr("Աթոռ", "Место", "Seat")} ${booking.guest_name}`}
                               className="min-h-[48px] rounded-xl border border-[#DBA354]/40 bg-[#0B0D14] px-3.5 text-[15.5px] font-semibold text-[#FAF6EE] transition focus:border-[#E8BA6B] focus:outline-none disabled:opacity-45"
                             >
                               <option value="">
                                 {booking.table_number
-                                  ? "Աթոռ № — ընտրել"
-                                  : "Նախ ընտրեք սեղանը"}
+                                  ? tr("Աթոռ № — ընտրել", "Место № — выбрать", "Seat # — select")
+                                  : tr("Նախ ընտրեք սեղանը", "Сначала выберите стол", "Select table first")}
                               </option>
                               {booking.table_number &&
                                 Array.from(
@@ -3596,8 +4082,8 @@ export function OrganizerWorkspaceClient({
                                       disabled={Boolean(takenBy)}
                                     >
                                       {takenBy
-                                        ? `Աթոռ № ${seatStr} (զբաղված՝ ${takenBy})`
-                                        : `Աթոռ № ${seatStr}`}
+                                        ? `${localizeSeatName(seatStr, locale)} (${tr("զբաղված՝", "занято:", "taken:")} ${takenBy})`
+                                        : localizeSeatName(seatStr, locale)}
                                     </option>
                                   );
                                 })}
@@ -3606,7 +4092,7 @@ export function OrganizerWorkspaceClient({
                             {seatingSavedId === booking.id && (
                               <span className="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[#34D399]">
                                 <Check className="h-4 w-4" />
-                                Պահպանված է
+                                {tr("Պահպանված է", "Сохранено", "Saved")}
                               </span>
                             )}
                           </div>
@@ -3624,7 +4110,7 @@ export function OrganizerWorkspaceClient({
                               className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[15px] font-semibold text-slate-200 hover:border-[#E89B54] cursor-pointer"
                             >
                               <FileImage className="h-4 w-4 text-[#E89B54]" />
-                              <span>Կտրոն</span>
+                              <span>{tr("Կտրոն", "Чек", "Receipt")}</span>
                             </button>
                           )}
 
@@ -3641,7 +4127,7 @@ export function OrganizerWorkspaceClient({
                                 className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl bg-[#10B981] px-4 text-[15px] font-bold text-white hover:bg-[#059669] cursor-pointer"
                               >
                                 <CheckCircle2 className="h-5 w-5" />
-                                <span>Հաստատել</span>
+                                <span>{tr("Հաստատել", "Подтвердить", "Approve")}</span>
                               </button>
                               <button
                                 type="button"
@@ -3654,7 +4140,7 @@ export function OrganizerWorkspaceClient({
                                 className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl bg-[#EF4444] px-4 text-[15px] font-bold text-white hover:bg-[#DC2626] cursor-pointer"
                               >
                                 <XCircle className="h-5 w-5" />
-                                <span>Մերժել</span>
+                                <span>{tr("Մերժել", "Отклонить", "Reject")}</span>
                               </button>
                             </>
                           )}
@@ -3666,7 +4152,7 @@ export function OrganizerWorkspaceClient({
                               className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0B0D13] px-3.5 text-[15px] font-semibold text-slate-200 transition hover:border-[#E8BA6B]"
                             >
                               <QrCode className="h-4 w-4 text-[#E8BA6B]" />
-                              <span>Անցագիր</span>
+                              <span>{tr("Անցագիր", "Пропуск", "Pass")}</span>
                               <Eye className="h-4 w-4 opacity-70" />
                             </Link>
                           )}
@@ -3676,7 +4162,7 @@ export function OrganizerWorkspaceClient({
                             disabled={isBusy}
                             onClick={() => handleDeleteBooking(booking.id)}
                             className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-[#0B0D13] text-slate-400 hover:border-[#EF4444]/60 hover:text-[#EF4444] cursor-pointer"
-                            title="Հեռացնել հայտը"
+                            title={tr("Հեռացնել հայտը", "Удалить запись", "Delete booking")}
                           >
                             <Trash2 className="h-5 w-5" />
                           </button>
@@ -3697,12 +4183,14 @@ export function OrganizerWorkspaceClient({
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-[22px] font-bold text-[#FAF6EE]">
-                    Սեղանների ընդհանուր դաշտ
+                    {tr("Սեղանների ընդհանուր դաշտ", "Управление столами", "Tables & Seating")}
                   </h2>
                   <p className="text-[14.5px] text-[#B8BECB]">
-                    Ընդհանուր {tableDistribution.tables.length} սեղան •{" "}
-                    {tableDistribution.assignedCount} հյուր տեղավորված է •{" "}
-                    {tableDistribution.unassigned.length} դեռ ազատ
+                    {tr(
+                      `Ընդհանուր ${tableDistribution.tables.length} սեղան • ${tableDistribution.assignedCount} հյուր տեղավորված է • ${tableDistribution.unassigned.length} դեռ ազատ`,
+                      `Всего столов: ${tableDistribution.tables.length} • Рассажено: ${tableDistribution.assignedCount} • Без места: ${tableDistribution.unassigned.length}`,
+                      `${tableDistribution.tables.length} tables total • ${tableDistribution.assignedCount} seated • ${tableDistribution.unassigned.length} unassigned`
+                    )}
                   </p>
                 </div>
 
@@ -3713,7 +4201,7 @@ export function OrganizerWorkspaceClient({
                     className="btn-brand inline-flex min-h-[48px] items-center gap-1.5 px-5 text-[15.5px] cursor-pointer"
                   >
                     <Plus className="h-5 w-5" />
-                    <span>Սեղան (+1)</span>
+                    <span>{tr("Սեղան (+1)", "Стол (+1)", "Table (+1)")}</span>
                   </button>
 
                   <button
@@ -3723,14 +4211,14 @@ export function OrganizerWorkspaceClient({
                     className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-bold text-white hover:border-[#E8BA6B] disabled:opacity-45 cursor-pointer"
                   >
                     <Printer className="h-4 w-4 text-[#E8BA6B]" />
-                    <span>Տպել</span>
+                    <span>{tr("Տպել", "Печать", "Print")}</span>
                   </button>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-4 sm:grid-cols-3">
                 <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px] font-semibold text-[#D8DCE6]">
-                  <span>Սեղանների քանակ</span>
+                  <span>{tr("Սեղանների քանակ", "Кол-во столов", "Tables Count")}</span>
                   <div className="flex items-center gap-1.5">
                     <input
                       type="text"
@@ -3759,13 +4247,13 @@ export function OrganizerWorkspaceClient({
                       }
                       className="rounded-lg border border-[#DBA354]/50 bg-[#DBA354]/15 px-2.5 py-1.5 text-[13px] font-bold text-[#F3D192] hover:bg-[#DBA354]/25 disabled:opacity-45 cursor-pointer"
                     >
-                      {savingTablesMeta ? "..." : "Պահպանել"}
+                      {savingTablesMeta ? "..." : tr("Պահպանել", "Сохранить", "Save")}
                     </button>
                   </div>
                 </div>
 
                 <label className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px] font-semibold text-[#D8DCE6]">
-                  <span>Տեղեր / սեղան</span>
+                  <span>{tr("Տեղեր / սեղան", "Мест / стол", "Seats / Table")}</span>
                   <select
                     disabled={savingTableCap}
                     value={tableDistribution.seatsPerTable}
@@ -3776,7 +4264,7 @@ export function OrganizerWorkspaceClient({
                   >
                     {[4, 6, 8, 10, 12, 14, 16, 20].map((n) => (
                       <option key={n} value={n}>
-                        {n} տեղ
+                        {tr(`${n} տեղ`, `${n} мест`, `${n} seats`)}
                       </option>
                     ))}
                   </select>
@@ -3784,7 +4272,7 @@ export function OrganizerWorkspaceClient({
 
                 <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0B0D14]/85 px-4 py-2.5 text-[14.5px]">
                   <span className="font-semibold text-[#98A0B3]">
-                    Ընդհանուր տեղեր
+                    {tr("Ընդհանուր տեղեր", "Всего мест", "Total Seats")}
                   </span>
                   <span className="text-[17px] font-extrabold text-[#5EEAD4]">
                     {tableDistribution.tables.length *
@@ -3802,7 +4290,7 @@ export function OrganizerWorkspaceClient({
                   type="button"
                   onClick={() => setSeatingError(null)}
                   className="rounded-lg p-1 text-[#FCA5A5] hover:bg-white/10 cursor-pointer"
-                  aria-label="Փակել"
+                  aria-label={tr("Փակել", "Закрыть", "Close")}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -3814,11 +4302,14 @@ export function OrganizerWorkspaceClient({
               <div className="rounded-3xl border border-[#DBA354]/40 bg-[#DBA354]/[0.07] p-5 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-[19px] font-bold text-[#F3D192]">
-                    Սեղան չունեցող հյուրեր ({tableDistribution.unassigned.length})
+                    {tr("Սեղան չունեցող հյուրեր", "Гости без стола", "Unassigned Guests")} ({tableDistribution.unassigned.length})
                   </h3>
                   <p className="text-[13.5px] text-[#B8BECB]">
-                    Ընտրեք սեղանը և աթոռի համարը, կամ նստեցրեք անմիջապես ներքևի
-                    սեղանների ազատ աթոռներում
+                    {tr(
+                      "Ընտրեք սեղանը և աթոռի համարը, կամ նստեցրեք անմիջապես ներքևի սեղանների ազատ աթոռներում",
+                      "Выберите стол и номер места, или рассадите гостей прямо за столами ниже",
+                      "Pick a table and seat number, or seat guests directly on free chairs below"
+                    )}
                   </p>
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
@@ -3851,13 +4342,14 @@ export function OrganizerWorkspaceClient({
                                 [b.id]: nextTable,
                               }));
                             }}
-                            aria-label={`Սեղան՝ ${b.guest_name}`}
+                            aria-label={`${tr("Սեղան", "Стол", "Table")} ${b.guest_name}`}
                             className="min-h-[44px] w-full rounded-xl border border-[#DBA354]/45 bg-[#08090D] px-3 text-[14.5px] font-semibold text-[#FAF6EE] focus:border-[#E8BA6B] focus:outline-none"
                           >
-                            <option value="">Սեղան №...</option>
+                            <option value="">{tr("Սեղան №...", "Стол №...", "Table #...")}</option>
                             {tableDistribution.tables.map((t) => (
                               <option key={t.label} value={t.label}>
-                                {t.label} ({t.free} ազատ)
+                                {localizeTableName(t.label, locale)} ({t.free}{" "}
+                                {tr("ազատ", "своб.", "free")})
                               </option>
                             ))}
                           </select>
@@ -3878,7 +4370,7 @@ export function OrganizerWorkspaceClient({
                                 return next;
                               });
                             }}
-                            aria-label={`Աթոռ՝ ${b.guest_name}`}
+                            aria-label={`${tr("Աթոռ", "Место", "Seat")} ${b.guest_name}`}
                             className={`min-h-[44px] w-full rounded-xl border px-3 text-[14.5px] font-semibold transition focus:outline-none disabled:opacity-45 ${
                               draftTable
                                 ? "border-[#E8BA6B] bg-[#DBA354]/14 text-[#F3D192]"
@@ -3886,7 +4378,9 @@ export function OrganizerWorkspaceClient({
                             }`}
                           >
                             <option value="">
-                              {draftTable ? "Ընտրել աթոռ №..." : "Աթոռ №..."}
+                              {draftTable
+                                ? tr("Ընտրել աթոռ №...", "Выбрать место №...", "Select seat #...")
+                                : tr("Աթոռ №...", "Место №...", "Seat #...")}
                             </option>
                             {draftTable &&
                               Array.from(
@@ -3901,8 +4395,8 @@ export function OrganizerWorkspaceClient({
                                     disabled={Boolean(takenBy)}
                                   >
                                     {takenBy
-                                      ? `Աթոռ ${seatStr} — զբաղված (${takenBy})`
-                                      : `Աթոռ ${seatStr} — Ազատ`}
+                                      ? `${localizeSeatName(seatStr, locale)} — ${tr("զբաղված", "занято", "taken")} (${takenBy})`
+                                      : `${localizeSeatName(seatStr, locale)} — ${tr("Ազատ", "Свободно", "Free")}`}
                                   </option>
                                 );
                               })}
@@ -3915,7 +4409,7 @@ export function OrganizerWorkspaceClient({
               </div>
             )}
 
-            {/* Սեղանների քարտեր՝ կոնկրետ աթոռների սլոթերով (Աթոռ 1 — Ազատ, Աթոռ 2 — Lika...) */}
+            {/* Սեղանների քարտեր՝ կոնկրետ աթոռների սլոթերով */}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {tableDistribution.tables.map((table) => {
                 const fillPercent = Math.min(
@@ -3961,7 +4455,7 @@ export function OrganizerWorkspaceClient({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-[20px] font-extrabold text-[#ECC074]">
-                        {table.label}
+                        {localizeTableName(table.label, locale)}
                       </h3>
                       <div className="flex items-center gap-2">
                         <span
@@ -3974,8 +4468,8 @@ export function OrganizerWorkspaceClient({
                           }`}
                         >
                           {table.overfilled
-                            ? `Գերազանցված (+${table.occupied - table.capacity})`
-                            : `${table.free} ազատ տեղ`}
+                            ? `${tr("Գերազանցված", "Переполнено", "Overfilled")} (+${table.occupied - table.capacity})`
+                            : tr(`${table.free} ազատ տեղ`, `${table.free} своб.`, `${table.free} free`)}
                         </span>
                         <button
                           type="button"
@@ -3986,8 +4480,8 @@ export function OrganizerWorkspaceClient({
                             })
                           }
                           className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#0B0D14] text-[#98A0B3] transition hover:border-[#EF4444]/60 hover:bg-[#EF4444]/15 hover:text-[#FCA5A5] cursor-pointer"
-                          title={`Ջնջել ${table.label}-ը`}
-                          aria-label={`Ջնջել ${table.label}-ը`}
+                          title={tr("Ջնջել սեղանը", "Удалить стол", "Delete table")}
+                          aria-label={tr("Ջնջել սեղանը", "Удалить стол", "Delete table")}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -3997,8 +4491,12 @@ export function OrganizerWorkspaceClient({
                     {/* Զբաղված / Ընդհանուր պրոգրես գիծ */}
                     <div>
                       <div className="flex justify-between text-[13.5px] font-semibold text-[#B8BECB]">
-                        <span>Զբաղված՝ {table.occupied}</span>
-                        <span>Տարողություն՝ {table.capacity}</span>
+                        <span>
+                          {tr("Զբաղված՝", "Занято:", "Occupied:")} {table.occupied}
+                        </span>
+                        <span>
+                          {tr("Տարողություն՝", "Вместимость:", "Capacity:")} {table.capacity}
+                        </span>
                       </div>
                       <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#08090D]">
                         <div
@@ -4018,7 +4516,7 @@ export function OrganizerWorkspaceClient({
                     {noSeatGuests.length > 0 && (
                       <div className="space-y-2 rounded-2xl border border-[#DBA354]/40 bg-[#DBA354]/[0.1] p-3">
                         <p className="text-[12.5px] font-bold uppercase tracking-wider text-[#F3D192]">
-                          Աթոռ ընտրված չէ ({noSeatGuests.length})
+                          {tr("Աթոռ ընտրված չէ", "Место не выбрано", "Seat not selected")} ({noSeatGuests.length})
                         </p>
                         {noSeatGuests.map((g) => (
                           <div
@@ -4039,10 +4537,10 @@ export function OrganizerWorkspaceClient({
                                     seat_number: e.target.value,
                                   });
                                 }}
-                                aria-label={`Աթոռ՝ ${g.guest_name}`}
+                                aria-label={`${tr("Աթոռ", "Место", "Seat")} ${g.guest_name}`}
                                 className="min-h-[36px] rounded-lg border border-[#E8BA6B]/60 bg-[#10131C] px-2 text-[13px] font-bold text-[#F3D192] focus:outline-none"
                               >
-                                <option value="">Աթոռ №...</option>
+                                <option value="">{tr("Աթոռ №...", "Место №...", "Seat #...")}</option>
                                 {chairNumbers.map((seatStr) => {
                                   const taken = seatToGuest.get(seatStr);
                                   return (
@@ -4052,8 +4550,8 @@ export function OrganizerWorkspaceClient({
                                       disabled={Boolean(taken)}
                                     >
                                       {taken
-                                        ? `Աթոռ ${seatStr} (${taken.guest_name})`
-                                        : `Աթոռ ${seatStr}`}
+                                        ? `${localizeSeatName(seatStr, locale)} (${taken.guest_name})`
+                                        : localizeSeatName(seatStr, locale)}
                                     </option>
                                   );
                                 })}
@@ -4068,7 +4566,7 @@ export function OrganizerWorkspaceClient({
                                   })
                                 }
                                 className="rounded-lg p-1 text-[#98A0B3] hover:bg-white/10 hover:text-[#EF4444] cursor-pointer"
-                                title="Հանել սեղանից"
+                                title={tr("Հանել սեղանից", "Убрать со стола", "Remove from table")}
                               >
                                 <X className="h-4 w-4" />
                               </button>
@@ -4078,7 +4576,7 @@ export function OrganizerWorkspaceClient({
                       </div>
                     )}
 
-                    {/* Կոնկրետ աթոռների սլոթեր՝ Աթոռ 1 — Ազատ, Աթոռ 2 — Lika ... */}
+                    {/* Կոնկրետ աթոռների սլոթեր */}
                     <ul className="space-y-1.5">
                       {chairNumbers.map((seatStr) => {
                         const occupant = seatToGuest.get(seatStr);
@@ -4090,7 +4588,7 @@ export function OrganizerWorkspaceClient({
                             >
                               <div className="flex min-w-0 items-center gap-2">
                                 <span className="shrink-0 rounded-md border border-[#DBA354]/45 bg-[#DBA354]/15 px-2 py-0.5 text-[12.5px] font-extrabold text-[#F3D192]">
-                                  Աթոռ {seatStr}
+                                  {localizeSeatName(seatStr, locale)}
                                 </span>
                                 <span className="truncate font-bold text-[#FAF6EE]">
                                   {occupant.guest_name}
@@ -4108,8 +4606,8 @@ export function OrganizerWorkspaceClient({
                                       seat_number: nextSeat,
                                     });
                                   }}
-                                  aria-label={`Փոխել աթոռը՝ ${occupant.guest_name}`}
-                                  title="Տեղափոխել այլ աթոռի"
+                                  aria-label={`${tr("Փոխել աթոռը", "Сменить место", "Change seat")} ${occupant.guest_name}`}
+                                  title={tr("Տեղափոխել այլ աթոռի", "Пересадить на другое место", "Move to another seat")}
                                   className="min-h-[32px] rounded-lg border border-white/12 bg-[#10131C] px-1.5 text-[12.5px] font-semibold text-[#C5CBD8] focus:border-[#E8BA6B] focus:outline-none"
                                 >
                                   {chairNumbers.map((optSeat) => {
@@ -4125,7 +4623,7 @@ export function OrganizerWorkspaceClient({
                                           ? `№ ${optSeat}`
                                           : takenBy
                                           ? `№ ${optSeat} (${takenBy.guest_name})`
-                                          : `→ Աթոռ ${optSeat}`}
+                                          : `→ ${localizeSeatName(optSeat, locale)}`}
                                       </option>
                                     );
                                   })}
@@ -4140,7 +4638,7 @@ export function OrganizerWorkspaceClient({
                                     })
                                   }
                                   className="rounded-lg p-1 text-[#98A0B3] hover:bg-white/10 hover:text-[#EF4444] cursor-pointer"
-                                  title="Ազատել աթոռը"
+                                  title={tr("Ազատել աթոռը", "Освободить место", "Free seat")}
                                 >
                                   <X className="h-4 w-4" />
                                 </button>
@@ -4157,10 +4655,10 @@ export function OrganizerWorkspaceClient({
                           >
                             <div className="flex min-w-0 items-center gap-2">
                               <span className="shrink-0 rounded-md bg-white/[0.06] px-2 py-0.5 text-[12.5px] font-semibold text-[#98A0B3]">
-                                Աթոռ {seatStr}
+                                {localizeSeatName(seatStr, locale)}
                               </span>
                               <span className="text-[13.5px] font-medium text-[#6F778B]">
-                                Ազատ
+                                {tr("Ազատ", "Свободно", "Free")}
                               </span>
                             </div>
 
@@ -4175,10 +4673,12 @@ export function OrganizerWorkspaceClient({
                                     seat_number: seatStr,
                                   });
                                 }}
-                                aria-label={`Նստեցնել ${table.label}, Աթոռ ${seatStr}`}
+                                aria-label={`${tr("Նստեցնել", "Посадить", "Seat guest")} ${localizeTableName(table.label, locale)}, ${localizeSeatName(seatStr, locale)}`}
                                 className="max-w-[165px] min-h-[32px] rounded-lg border border-[#DBA354]/30 bg-[#10131C] px-2 text-[12.5px] font-semibold text-[#E8BA6B] focus:border-[#E8BA6B] focus:outline-none"
                               >
-                                <option value="">+ Նստեցնել...</option>
+                                <option value="">
+                                  {tr("+ Նստեցնել...", "+ Посадить...", "+ Assign...")}
+                                </option>
                                 {seatableCandidates.map((cand) => (
                                   <option key={cand.id} value={cand.id}>
                                     {cand.guest_name}
@@ -4226,19 +4726,39 @@ export function OrganizerWorkspaceClient({
                 <div className="space-y-4">
                   <div>
                     <h3 className="font-serif-armenian text-[24px] font-bold text-[#FAF6EE] sm:text-[26px]">
-                      Ստեղծել հրավիրատոմս կամ միջոցառում
+                      {tr(
+                        "Ստեղծել հրավիրատոմս կամ միջոցառում",
+                        "Создать приглашение или мероприятие",
+                        "Create Invitation or Event"
+                      )}
                     </h3>
                     <p className="mt-1 text-[15px] text-[#B8BECB]">
-                      Ընդամենը 3 հստակ քայլ՝ առանց ավելորդ դաշտերի։
+                      {tr(
+                        "Ընդամենը 3 հստակ քայլ՝ առանց ավելորդ դաշտերի։",
+                        "Всего 3 простых шага — без лишних полей.",
+                        "Just 3 clear steps — no unnecessary clutter."
+                      )}
                     </p>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2.5 sm:gap-3 rounded-2xl border border-white/10 bg-[#0B0D14]/90 p-2">
                     {(
                       [
-                        { step: 1 as const, num: "Քայլ 1", title: "Տեսակ և Ոճ" },
-                        { step: 2 as const, num: "Քայլ 2", title: "Մանրամասներ" },
-                        { step: 3 as const, num: "Քայլ 3", title: "Հղում և Պատրաստ" },
+                        {
+                          step: 1 as const,
+                          num: tr("Քայլ 1", "Шаг 1", "Step 1"),
+                          title: tr("Տեսակ և Ոճ", "Тип и стиль", "Type & Style"),
+                        },
+                        {
+                          step: 2 as const,
+                          num: tr("Քայլ 2", "Шаг 2", "Step 2"),
+                          title: tr("Մանրամասներ", "Детали", "Details"),
+                        },
+                        {
+                          step: 3 as const,
+                          num: tr("Քայլ 3", "Шаг 3", "Step 3"),
+                          title: tr("Հղում և Պատրաստ", "Ссылка и запуск", "Link & Launch"),
+                        },
                       ]
                     ).map((s) => {
                       const active = createStep === s.step;
@@ -4288,9 +4808,15 @@ export function OrganizerWorkspaceClient({
                       >
                         <Sparkles className="h-6 w-6 shrink-0" />
                         <div>
-                          <p className="text-[17.5px] font-bold">Անձնական տոներ</p>
+                          <p className="text-[17.5px] font-bold">
+                            {tr("Անձնական տոներ", "Личные праздники", "Personal Celebrations")}
+                          </p>
                           <p className="text-[13.5px] opacity-85">
-                            Հարսանիք, ծնունդ, կնունք, ատամհատիկ, բանակի քեֆ
+                            {tr(
+                              "Հարսանիք, ծնունդ, կնունք, ատամհատիկ, բանակի քեֆ",
+                              "Свадьба, день рождения, крестины, атаматик",
+                              "Wedding, birthday, baptism, family celebration"
+                            )}
                           </p>
                         </div>
                       </button>
@@ -4309,10 +4835,18 @@ export function OrganizerWorkspaceClient({
                         <Ticket className="h-6 w-6 shrink-0" />
                         <div>
                           <p className="text-[17.5px] font-bold">
-                            Հանրային / Ժամանցային միջոցառումներ
+                            {tr(
+                              "Հանրային / Ժամանցային միջոցառումներ",
+                              "Публичные / Развлекательные события",
+                              "Public & Entertainment Events"
+                            )}
                           </p>
                           <p className="text-[13.5px] opacity-85">
-                            Private Party, Club, Կորպորատիվ, Համերգ/Շոու
+                            {tr(
+                              "Private Party, Club, Կորպորատիվ, Համերգ/Շոու",
+                              "Private Party, Club, Корпоратив, Концерт / Шоу",
+                              "Private Party, Club, Corporate, Concert / Show"
+                            )}
                           </p>
                         </div>
                       </button>
@@ -4321,10 +4855,10 @@ export function OrganizerWorkspaceClient({
                     {/* Կատեգորիայի ընտրություն ըստ ուղղության */}
                     <div className="space-y-2.5">
                       <label className="block text-[15.5px] font-bold text-[#FAF6EE]">
-                        Ընտրեք միջոցառման տեսակը
+                        {tr("Ընտրեք միջոցառման տեսակը", "Выберите тип события", "Choose Event Category")}
                       </label>
                       <div className="flex flex-wrap gap-2">
-                        {getCategoriesForMode(newMode).map((cat) => {
+                        {getLocalizedCategoriesForMode(newMode, locale).map((cat) => {
                           const active = eventCategory === cat.id;
                           return (
                             <button
@@ -4350,17 +4884,23 @@ export function OrganizerWorkspaceClient({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <label className="flex items-center gap-2 text-[15.5px] font-bold text-[#FAF6EE]">
                             <Palette className="h-5 w-5 text-[#E8BA6B]" />
-                            <span>Ընտրեք ոճը (փոփոխությունը երևում է ներքևում)</span>
+                            <span>
+                              {tr(
+                                "Ընտրեք ոճը (փոփոխությունը երևում է ներքևում)",
+                                "Выберите стиль (предпросмотр ниже)",
+                                "Choose Visual Style (live preview below)"
+                              )}
+                            </span>
                           </label>
                         </div>
                         <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                          {EVENT_THEME_LIST.map((t) => {
+                          {localizedThemes.map((t) => {
                             const active = themePresetDraft === t.id;
                             const shortName =
                               t.id === "classic_aristocratic"
-                                ? "Դասական"
+                                ? tr("Դասական", "Классика", "Classic")
                                 : t.id === "warm_family"
-                                ? "Մինիմալ / Ջերմ"
+                                ? tr("Մինիմալ / Ջերմ", "Минимал / Тёплый", "Minimal / Warm")
                                 : "Dark & Gold";
                             return (
                               <button
@@ -4389,7 +4929,7 @@ export function OrganizerWorkspaceClient({
                                     className="font-serif-armenian text-[15px] sm:text-[17px] font-bold"
                                     style={{ color: t.swatchText }}
                                   >
-                                    Աա
+                                    {tr("Աա", "Аа", "Aa")}
                                   </span>
                                   <span
                                     className="mt-0.5 h-[2px] w-7 rounded-full"
@@ -4404,11 +4944,11 @@ export function OrganizerWorkspaceClient({
                                 {active ? (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#F0C87C] to-[#DAA04C] px-2.5 py-0.5 text-[11px] sm:text-[12px] font-extrabold text-[#090A0E]">
                                     <Check className="h-3 w-3 shrink-0" />
-                                    <span>Ընտրված է</span>
+                                    <span>{tr("Ընտրված է", "Выбрано", "Selected")}</span>
                                   </span>
                                 ) : (
                                   <span className="text-[11px] sm:text-[12px] font-semibold text-[#8E96A8]">
-                                    Ընտրել
+                                    {tr("Ընտրել", "Выбрать", "Select")}
                                   </span>
                                 )}
                               </button>
@@ -4449,7 +4989,7 @@ export function OrganizerWorkspaceClient({
                           onClick={() => setShowCreateForm(false)}
                           className="btn-secondary-dark px-5 cursor-pointer"
                         >
-                          Չեղարկել
+                          {tr("Չեղարկել", "Отмена", "Cancel")}
                         </button>
                       ) : (
                         <span />
@@ -4459,20 +4999,22 @@ export function OrganizerWorkspaceClient({
                         onClick={() => goToCreateStep(2)}
                         className="btn-brand inline-flex items-center gap-2 px-7 cursor-pointer"
                       >
-                        <span>Հաջորդ քայլ՝ Մանրամասներ</span>
+                        <span>
+                          {tr("Հաջորդ քայլ՝ Մանրամասներ", "Далее: Детали", "Next: Details")}
+                        </span>
                         <ArrowRight className="h-5 w-5" />
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* ՔԱՅԼ 2՝ Մանրամասներ և Տեղեր (Դինամիկ դաշտեր ըստ ընտրված տեսակի + 0-ի ավտոմատ մաքրում) */}
+                {/* ՔԱՅԼ 2՝ Մանրամասներ և Տեղեր */}
                 {createStep === 2 && (
                   <div className="space-y-5 animate-fade-up">
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="sm:col-span-2">
                         <label className="block text-[15.5px] font-semibold text-[#E8EAF0]">
-                          Միջոցառման անվանումը *
+                          {tr("Միջոցառման անվանումը *", "Название мероприятия *", "Event Title *")}
                         </label>
                         <input
                           type="text"
@@ -4498,12 +5040,18 @@ export function OrganizerWorkspaceClient({
                         )}
                       </div>
 
-                      {/* Ամսաթիվ և Ժամ՝ հստակ տարանջատված մոբայլի համար + արագ ժամի ընտրություն */}
+                      {/* Ամսաթիվ և Ժամ */}
                       <div className="sm:col-span-2 grid gap-4 sm:grid-cols-2 rounded-2xl border border-[#DBA354]/25 bg-[#0B0D14]/80 p-4">
                         <div className="space-y-1.5">
                           <label className="flex items-center gap-1.5 text-[15px] font-bold text-[#FAF6EE]">
                             <Calendar className="h-4.5 w-4.5 text-[#E8BA6B]" />
-                            <span>Ամսաթիվ (Օր / Ամիս / Տարի) *</span>
+                            <span>
+                              {tr(
+                                "Ամսաթիվ (Օր / Ամիս / Տարի) *",
+                                "Дата (День / Месяц / Год) *",
+                                "Date (Day / Month / Year) *"
+                              )}
+                            </span>
                           </label>
                           <input
                             type="date"
@@ -4531,7 +5079,8 @@ export function OrganizerWorkspaceClient({
                           ) : (
                             eventDate && (
                               <p className="text-[13px] font-semibold text-[#ECC074]">
-                                Ընտրված օր՝ {formatArmenianDate(eventDate)}
+                                {tr("Ընտրված օր՝", "Выбранная дата:", "Selected date:")}{" "}
+                                {formatArmenianDate(eventDate, locale)}
                               </p>
                             )
                           )}
@@ -4540,7 +5089,13 @@ export function OrganizerWorkspaceClient({
                         <div className="space-y-1.5">
                           <label className="flex items-center gap-1.5 text-[15px] font-bold text-[#FAF6EE]">
                             <Clock className="h-4.5 w-4.5 text-[#E8BA6B]" />
-                            <span>Սկսման ժամը (Ժամ : Րոպե) *</span>
+                            <span>
+                              {tr(
+                                "Սկսման ժամը (Ժամ : Րոպե) *",
+                                "Время начала (Час : Мин) *",
+                                "Start Time (Hour : Min) *"
+                              )}
+                            </span>
                           </label>
                           <input
                             type="time"
@@ -4598,7 +5153,11 @@ export function OrganizerWorkspaceClient({
 
                       <div className="sm:col-span-2">
                         <label className="block text-[15.5px] font-semibold text-[#E8EAF0]">
-                          Վայրը / Հասցեն * (որոնեք կամ գրեք ձեռքով)
+                          {tr(
+                            "Վայրը / Հասցեն * (որոնեք կամ գրեք ձեռքով)",
+                            "Место / Адрес * (поиск или ввод вручную)",
+                            "Venue / Address * (search or type manually)"
+                          )}
                         </label>
                         <VenueAutocompleteInput
                           required
@@ -4630,7 +5189,11 @@ export function OrganizerWorkspaceClient({
                       {/* 1 հոգանոց vs 1-ից ավելի անցագիր */}
                       <div className="sm:col-span-2 space-y-2 rounded-2xl border border-[#DBA354]/25 bg-[#0B0D14]/80 p-4">
                         <label className="block text-[15px] font-bold text-[#FAF6EE]">
-                          Անցագրերի քանակը մեկ հրավերով
+                          {tr(
+                            "Անցագրերի քանակը մեկ հրավերով",
+                            "Количество пропусков на одно приглашение",
+                            "Passes per Invitation"
+                          )}
                         </label>
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           <button
@@ -4643,10 +5206,18 @@ export function OrganizerWorkspaceClient({
                             }`}
                           >
                             <p className="text-[15.5px] font-bold">
-                              1 հոգանոց (միայն 1 անցագիր)
+                              {tr(
+                                "1 հոգանոց (միայն 1 անցագիր)",
+                                "На 1 человека (только 1 пропуск)",
+                                "Single Person (1 pass only)"
+                              )}
                             </p>
                             <p className="mt-0.5 text-[13px] text-[#B8BECB]">
-                              Հյուրը չի կարող կողքին այլ մարդ կամ +1 ավելացնել
+                              {tr(
+                                "Հյուրը չի կարող կողքին այլ մարդ կամ +1 ավելացնել",
+                                "Гость не сможет добавить +1 или других спутников",
+                                "Guests cannot add +1 or additional companions"
+                              )}
                             </p>
                           </button>
 
@@ -4660,10 +5231,18 @@ export function OrganizerWorkspaceClient({
                             }`}
                           >
                             <p className="text-[15.5px] font-bold">
-                              1-ից ավելի անցագիր (+1 / ընտանիքով)
+                              {tr(
+                                "1-ից ավելի անցագիր (+1 / ընտանիքով)",
+                                "Несколько пропусков (+1 / семьёй)",
+                                "Multiple Passes (+1 / family)"
+                              )}
                             </p>
                             <p className="mt-0.5 text-[13px] text-[#B8BECB]">
-                              Հյուրը կարող է գրանցել նաև իր ընտանիքը կամ ընկերներին
+                              {tr(
+                                "Հյուրը կարող է գրանցել նաև իր ընտանիքը կամ ընկերներին",
+                                "Гость сможет записать также семью или друзей",
+                                "Guests can register their family or friends too"
+                              )}
                             </p>
                           </button>
                         </div>
@@ -4674,7 +5253,11 @@ export function OrganizerWorkspaceClient({
                         {newMode === "ticket_slot" ? (
                           <>
                             <label className="block text-[15px] font-bold text-[#FAF6EE]">
-                              Հասանելիություն (Public / Private)
+                              {tr(
+                                "Հասանելիություն (Public / Private)",
+                                "Видимость (Public / Private)",
+                                "Visibility (Public / Private)"
+                              )}
                             </label>
                             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                               <button
@@ -4688,10 +5271,14 @@ export function OrganizerWorkspaceClient({
                               >
                                 <p className="flex items-center gap-1.5 text-[15.5px] font-bold">
                                   <Lock className="h-4 w-4 text-[#E8BA6B]" />
-                                  <span>Փակ (Private)</span>
+                                  <span>{tr("Փակ (Private)", "Закрытое (Private)", "Private")}</span>
                                 </p>
                                 <p className="mt-0.5 text-[13px] text-[#B8BECB]">
-                                  Միայն Ձեր ուղարկած հղումով (չի երևում գլխավոր էջում)
+                                  {tr(
+                                    "Միայն Ձեր ուղարկած հղումով (չի երևում գլխավոր էջում)",
+                                    "Только по вашей ссылке (не показывается на главной)",
+                                    "Accessible only via direct link (hidden from homepage)"
+                                  )}
                                 </p>
                               </button>
 
@@ -4706,10 +5293,14 @@ export function OrganizerWorkspaceClient({
                               >
                                 <p className="flex items-center gap-1.5 text-[15.5px] font-bold">
                                   <Globe className="h-4 w-4 text-[#34D399]" />
-                                  <span>Հանրային (Public)</span>
+                                  <span>{tr("Հանրային (Public)", "Публичное (Public)", "Public")}</span>
                                 </p>
                                 <p className="mt-0.5 text-[13px] text-[#B8BECB]">
-                                  Ցուցադրվում է գլխավոր էջի «Բոլոր միջոցառումները» բաժնում
+                                  {tr(
+                                    "Ցուցադրվում է գլխավոր էջի «Բոլոր միջոցառումները» բաժնում",
+                                    "Показывается на главной в разделе «Все мероприятия»",
+                                    'Displayed on the homepage under "All Events"'
+                                  )}
                                 </p>
                               </button>
                             </div>
@@ -4718,8 +5309,11 @@ export function OrganizerWorkspaceClient({
                           <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#121622] px-3.5 py-2.5 text-[14px] text-[#D8DCE6]">
                             <Lock className="h-4 w-4 shrink-0 text-[#E8BA6B]" />
                             <span>
-                              Անձնական տոները միշտ <strong>փակ են</strong> և
-                              հասանելի են միայն Ձեր ուղարկած հղումով։
+                              {tr(
+                                "Անձնական տոները միշտ փակ են և հասանելի են միայն Ձեր ուղարկած հղումով։",
+                                "Личные праздники всегда закрыты и доступны только по вашей ссылке.",
+                                "Personal celebrations are always private and accessible only via your link."
+                              )}
                             </span>
                           </div>
                         )}
@@ -4728,7 +5322,11 @@ export function OrganizerWorkspaceClient({
                         <div className="pt-1 space-y-2 border-t border-white/[0.08]">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[14px] font-semibold text-[#D8DCE6]">
-                              Միջոցառման նկար / շապիկ (ըստ ցանկության, մինչև 5 ՄԲ)
+                              {tr(
+                                "Միջոցառման նկար / շապիկ (ըստ ցանկության, մինչև 5 ՄԲ)",
+                                "Обложка мероприятия (необязательно, до 5 МБ)",
+                                "Event Cover Image (optional, up to 5 MB)"
+                              )}
                             </span>
                             {coverImageUrlDraft && (
                               <button
@@ -4736,7 +5334,7 @@ export function OrganizerWorkspaceClient({
                                 onClick={() => setCoverImageUrlDraft("")}
                                 className="text-[13px] font-semibold text-[#FCA5A5] hover:underline cursor-pointer"
                               >
-                                Հեռացնել նկարը
+                                {tr("Հեռացնել նկարը", "Удалить фото", "Remove Image")}
                               </button>
                             )}
                           </div>
@@ -4746,10 +5344,10 @@ export function OrganizerWorkspaceClient({
                               <FileImage className="h-4 w-4" />
                               <span>
                                 {uploadingCover
-                                  ? "Վերբեռնվում է..."
+                                  ? tr("Վերբեռնվում է...", "Загрузка...", "Uploading...")
                                   : coverImageUrlDraft
-                                  ? "Փոխել նկարը"
-                                  : "Ընտրել նկար"}
+                                  ? tr("Փոխել նկարը", "Изменить фото", "Change Image")
+                                  : tr("Ընտրել նկար", "Выбрать фото", "Upload Image")}
                               </span>
                               <input
                                 type="file"
@@ -4767,7 +5365,7 @@ export function OrganizerWorkspaceClient({
                               /* eslint-disable-next-line @next/next/no-img-element */
                               <img
                                 src={coverImageUrlDraft}
-                                alt="Նախադիտում"
+                                alt={tr("Նախադիտում", "Предпросмотр", "Preview")}
                                 className="h-14 w-24 rounded-xl border border-[#DBA354]/40 object-cover"
                               />
                             )}
@@ -4781,11 +5379,11 @@ export function OrganizerWorkspaceClient({
                         </div>
                       </div>
 
-                      {/* Սեղանների քանակ / Տեղեր մեկ սեղանում / Ընդհանուր տեղեր — առանց առաջատար 0-ների */}
+                      {/* Սեղանների քանակ / Տեղեր մեկ սեղանում / Ընդհանուր տեղեր */}
                       <div className="sm:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-2xl border border-[#DBA354]/25 bg-[#0B0D14]/80 p-4">
                         <div>
                           <label className="block text-[14.5px] font-semibold text-[#D8DCE6]">
-                            Սեղանների քանակ
+                            {tr("Սեղանների քանակ", "Кол-во столов", "Tables Count")}
                           </label>
                           <input
                             type="text"
@@ -4816,7 +5414,7 @@ export function OrganizerWorkspaceClient({
 
                         <div>
                           <label className="block text-[14.5px] font-semibold text-[#D8DCE6]">
-                            Տեղեր մեկ սեղանում
+                            {tr("Տեղեր մեկ սեղանում", "Мест за столом", "Seats per Table")}
                           </label>
                           <input
                             type="text"
@@ -4847,7 +5445,7 @@ export function OrganizerWorkspaceClient({
 
                         <div>
                           <label className="block text-[14.5px] font-semibold text-[#D8DCE6]">
-                            Ընդհանուր տեղեր
+                            {tr("Ընդհանուր տեղեր", "Всего мест", "Total Capacity")}
                           </label>
                           <input
                             type="text"
@@ -4887,7 +5485,7 @@ export function OrganizerWorkspaceClient({
                         <div>
                           <label className="flex items-center gap-1.5 text-[15.5px] font-semibold text-[#E8EAF0]">
                             <Shirt className="h-4 w-4 text-[#E8BA6B]" />
-                            <span>Dress code</span>
+                            <span>{tr("Dress code", "Дресс-код", "Dress code")}</span>
                           </label>
                           <input
                             type="text"
@@ -4895,7 +5493,7 @@ export function OrganizerWorkspaceClient({
                             onChange={(e) => setDressCode(e.target.value)}
                             placeholder={
                               selectedCategoryConfig.dressCodePlaceholder ||
-                              "Օրինակ՝ Smart Casual"
+                              tr("Օրինակ՝ Smart Casual", "Например: Smart Casual", "e.g. Smart Casual")
                             }
                             className="mt-1.5 min-h-[52px] w-full rounded-2xl border border-white/15 bg-[#0B0D14] px-4 text-[16.5px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                           />
@@ -4906,7 +5504,13 @@ export function OrganizerWorkspaceClient({
                         <div>
                           <label className="flex items-center gap-1.5 text-[15.5px] font-semibold text-[#E8EAF0]">
                             <ShieldAlert className="h-4 w-4 text-[#E8BA6B]" />
-                            <span>Տարիքային սահմանափակում</span>
+                            <span>
+                              {tr(
+                                "Տարիքային սահմանափակում",
+                                "Возрастное ограничение",
+                                "Age Restriction"
+                              )}
+                            </span>
                           </label>
                           <select
                             value={ageRestriction}
@@ -4919,7 +5523,13 @@ export function OrganizerWorkspaceClient({
                                 value={opt.value}
                                 className="bg-[#0B0D14] text-white"
                               >
-                                {opt.label}
+                                {opt.value
+                                  ? opt.value
+                                  : tr(
+                                      "Առանց սահմանափակման",
+                                      "Без ограничений",
+                                      "No restriction"
+                                    )}
                               </option>
                             ))}
                           </select>
@@ -4929,7 +5539,11 @@ export function OrganizerWorkspaceClient({
                       {/* Քարտեզի հղում */}
                       <div className="sm:col-span-2">
                         <label className="block text-[15px] font-semibold text-[#D8DCE6]">
-                          Քարտեզի հղում (ըստ ցանկության)
+                          {tr(
+                            "Քարտեզի հղում (ըստ ցանկության)",
+                            "Ссылка на карту (необязательно)",
+                            "Map Link (optional)"
+                          )}
                         </label>
                         <input
                           type="url"
@@ -4940,13 +5554,17 @@ export function OrganizerWorkspaceClient({
                         />
                       </div>
 
-                      {/* Տոմսի արժեք և վճարման տվյալներ (միայն վճարովի/ժամանցային տեսակների համար) */}
+                      {/* Տոմսի արժեք և վճարման տվյալներ */}
                       {selectedCategoryConfig.showPricing && (
                         <div className="sm:col-span-2 space-y-4 rounded-2xl border border-white/10 bg-[#0B0D14]/80 p-4">
                           <div className="grid gap-3.5 sm:grid-cols-2">
                             <div>
                               <label className="block text-[15px] font-semibold text-[#E8EAF0]">
-                                Տոմսի արժեք (֏, դատարկ = անվճար)
+                                {tr(
+                                  "Տոմսի արժեք (֏, դատարկ = անվճար)",
+                                  "Цена билета (AMD, пусто = бесплатно)",
+                                  "Ticket Price (AMD, empty = free)"
+                                )}
                               </label>
                               <input
                                 type="text"
@@ -4960,13 +5578,17 @@ export function OrganizerWorkspaceClient({
                                     })
                                   )
                                 }
-                                placeholder="0 (Անվճար)"
+                                placeholder={tr("0 (Անվճար)", "0 (Бесплатно)", "0 (Free)")}
                                 className="mt-1.5 min-h-[50px] w-full rounded-xl border border-white/15 bg-[#111522] px-4 text-[17.5px] font-bold text-[#FAF6EE] placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                               />
                             </div>
                             <div>
                               <label className="block text-[15px] font-semibold text-[#E8EAF0]">
-                                Սպասարկման վճար (֏, ըստ ցանկության)
+                                {tr(
+                                  "Սպասարկման վճար (֏, ըստ ցանկության)",
+                                  "Сервисный сбор (AMD, необязательно)",
+                                  "Service Fee (AMD, optional)"
+                                )}
                               </label>
                               <input
                                 type="text"
@@ -4989,7 +5611,11 @@ export function OrganizerWorkspaceClient({
                           {(Number(priceAmdInput) || 0) > 0 && (
                             <div>
                               <label className="block text-[15px] font-semibold text-[#E8EAF0]">
-                                Վճարման տվյալներ (Idram կամ բանկային քարտ)
+                                {tr(
+                                  "Վճարման տվյալներ (Idram կամ բանկային քարտ)",
+                                  "Реквизиты оплаты (Idram или банковская карта)",
+                                  "Payment Details (Idram or Bank Card)"
+                                )}
                               </label>
                               <textarea
                                 rows={2}
@@ -5003,7 +5629,11 @@ export function OrganizerWorkspaceClient({
                                     }));
                                   }
                                 }}
-                                placeholder="Օրինակ՝ Իդրամ՝ 104829510 կամ քարտի համարը և ստացողի անունը"
+                                placeholder={tr(
+                                  "Օրինակ՝ Իդրամ՝ 104829510 կամ քարտի համարը և ստացողի անունը",
+                                  "Например: Idram 104829510 или номер карты и имя получателя",
+                                  "e.g. Idram 104829510 or card number and recipient name"
+                                )}
                                 className={`mt-1.5 w-full rounded-xl border bg-[#111522] p-3.5 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none ${
                                   createFieldErrors.paymentDetails
                                     ? "border-[#EF4444]"
@@ -5020,12 +5650,16 @@ export function OrganizerWorkspaceClient({
                         </div>
                       )}
 
-                      {/* Օրվա ժամանակացույց (Եկեղեցի, Սրահ — միայն համապատասխան կատեգորիաների համար) */}
+                      {/* Օրվա ժամանակացույց */}
                       {selectedCategoryConfig.showSchedule && (
                         <div className="sm:col-span-2 space-y-3 rounded-2xl border border-white/10 bg-[#0B0D14]/80 p-4">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-[16px] font-bold text-[#FAF6EE]">
-                              Օրվա ժամանակացույց (Եկեղեցի, Ռեստորան / Սրահ)
+                              {tr(
+                                "Օրվա ժամանակացույց (Եկեղեցի, Ռեստորան / Սրահ)",
+                                "Программа дня (Церковь, Ресторан / Зал)",
+                                "Event Schedule (Church, Restaurant / Hall)"
+                              )}
                             </p>
                             <button
                               type="button"
@@ -5037,7 +5671,7 @@ export function OrganizerWorkspaceClient({
                               }
                               className="rounded-xl border border-[#DBA354]/50 px-3 py-1.5 text-[14px] font-semibold text-[#F3D192] hover:bg-[#DBA354]/12 cursor-pointer"
                             >
-                              + Ավելացնել
+                              {tr("+ Ավելացնել", "+ Добавить", "+ Add")}
                             </button>
                           </div>
                           {scheduleDrafts.map((item, idx) => (
@@ -5064,7 +5698,7 @@ export function OrganizerWorkspaceClient({
                                   next[idx] = { ...next[idx], title: e.target.value };
                                   setScheduleDrafts(next);
                                 }}
-                                placeholder="Եկեղեցի կամ Սրահ"
+                                placeholder={tr("Եկեղեցի կամ Սրահ", "Церковь или Зал", "Church or Hall")}
                                 className="min-h-[46px] rounded-xl border border-white/15 bg-[#111522] px-3 text-[15.5px] text-white sm:col-span-4"
                               />
                               <input
@@ -5078,7 +5712,7 @@ export function OrganizerWorkspaceClient({
                                   };
                                   setScheduleDrafts(next);
                                 }}
-                                placeholder="Հասցեն"
+                                placeholder={tr("Հասցեն", "Адрес", "Address")}
                                 className="min-h-[46px] rounded-xl border border-white/15 bg-[#111522] px-3 text-[15.5px] text-white sm:col-span-5"
                               />
                               <button
@@ -5100,15 +5734,22 @@ export function OrganizerWorkspaceClient({
                       {/* Հրավերի տեքստ + Պատրաստի տեքստերի օրինակներ ըստ առիթի */}
                       <div className="sm:col-span-2 space-y-2.5">
                         <label className="block text-[15.5px] font-bold text-[#FAF6EE]">
-                          Հրավերի տեքստ՝ ուղղված հյուրերին (ըստ ցանկության)
+                          {tr(
+                            "Հրավերի տեքստ՝ ուղղված հյուրերին (ըստ ցանկության)",
+                            "Текст приглашения для гостей (необязательно)",
+                            "Invitation Message for Guests (optional)"
+                          )}
                         </label>
 
                         {selectedCategoryConfig.organizerInviteTemplates.length >
                           0 && (
                           <div className="space-y-1.5">
                             <p className="text-[13px] font-semibold text-[#C8B898]">
-                              Պատրաստի տեքստեր «{selectedCategoryConfig.shortLabel}»-ի
-                              համար (սեղմեք՝ ավտոմատ տեղադրելու համար)
+                              {tr(
+                                `Պատրաստի տեքստեր «${selectedCategoryConfig.shortLabel}»-ի համար (սեղմեք՝ ավտոմատ տեղադրելու համար)`,
+                                `Готовые тексты для «${selectedCategoryConfig.shortLabel}» (нажмите для вставки)`,
+                                `Ready-made templates for "${selectedCategoryConfig.shortLabel}" (tap to insert)`
+                              )}
                             </p>
                             <div className="flex flex-col gap-2">
                               {selectedCategoryConfig.organizerInviteTemplates.map(
@@ -5152,7 +5793,7 @@ export function OrganizerWorkspaceClient({
                         className="btn-secondary-dark inline-flex items-center gap-2 px-5 cursor-pointer"
                       >
                         <ArrowLeft className="h-4.5 w-4.5" />
-                        <span>Նախորդ էջ</span>
+                        <span>{tr("Նախորդ էջ", "Назад", "Back")}</span>
                       </button>
                       <button
                         type="button"
@@ -5162,7 +5803,13 @@ export function OrganizerWorkspaceClient({
                         }}
                         className="btn-brand inline-flex items-center gap-2 px-7 cursor-pointer"
                       >
-                        <span>Հաջորդ քայլ՝ Գաղտնիություն</span>
+                        <span>
+                          {tr(
+                            "Հաջորդ քայլ՝ Գաղտնիություն",
+                            "Далее: Конфиденциальность",
+                            "Next: Privacy & Launch"
+                          )}
+                        </span>
                         <ArrowRight className="h-5 w-5" />
                       </button>
                     </div>
@@ -5176,44 +5823,64 @@ export function OrganizerWorkspaceClient({
                       <div className="flex items-center gap-2.5 text-[#F3D192]">
                         <Lock className="h-5 w-5 shrink-0" />
                         <p className="text-[16.5px] font-bold">
-                          Գաղտնիություն և եզակի հղումներ
+                          {tr(
+                            "Գաղտնիություն և եզակի հղումներ",
+                            "Приватность и уникальные ссылки",
+                            "Privacy & Unique Links"
+                          )}
                         </p>
                       </div>
                       <p className="text-[14.5px] leading-relaxed text-[#C5CBD8]">
-                        Ստեղծելուն պես կստանաք <strong>հյուրերի եզակի հղումը</strong> և{" "}
-                        <strong>գաղտնի կառավարման հղումը (Magic Link + PIN)</strong>։
-                        Միջոցառումը փակ է և չի երևում կայքի գլխավոր էջում։
+                        {newMode === "ticket_slot" && isPublicDraft
+                          ? tr(
+                              "Ստեղծելուն պես կստանաք հյուրերի եզակի հղումը և գաղտնի կառավարման հղումը (Magic Link + PIN)։ Միջոցառումը կցուցադրվի նաև գլխավոր էջի «Բոլոր միջոցառումները» բաժնում։",
+                              "После создания вы получите ссылку для гостей и секретную ссылку управления (Magic Link + PIN). Мероприятие также появится в разделе «Все мероприятия».",
+                              'Once created, you will get your guest link and private Magic Link + PIN. Your event will also appear under "All Events" on the homepage.'
+                            )
+                          : tr(
+                              "Ստեղծելուն պես կստանաք հյուրերի եզակի հղումը և գաղտնի կառավարման հղումը (Magic Link + PIN)։ Միջոցառումը փակ է և չի երևում կայքի գլխավոր էջում։",
+                              "После создания вы получите ссылку для гостей и секретную ссылку управления (Magic Link + PIN). Событие закрыто и не отображается на главной странице.",
+                              "Once created, you will get your guest link and private Magic Link + PIN. The event is private and hidden from the homepage."
+                            )}
                       </p>
 
                       {/* Ամփոփում 1 հայացքով */}
                       <div className="grid grid-cols-2 gap-2.5 pt-2 sm:grid-cols-4 text-[13.5px]">
                         <div className="rounded-xl border border-white/10 bg-[#111522] p-3">
-                          <p className="text-[#98A0B3]">Տեսակ</p>
+                          <p className="text-[#98A0B3]">{tr("Տեսակ", "Тип", "Category")}</p>
                           <p className="mt-0.5 font-bold text-[#FAF6EE]">
                             {selectedCategoryConfig.shortLabel}
                           </p>
                         </div>
                         <div className="rounded-xl border border-white/10 bg-[#111522] p-3">
-                          <p className="text-[#98A0B3]">Տեղեր</p>
+                          <p className="text-[#98A0B3]">{tr("Տեղեր", "Места", "Seats")}</p>
                           <p className="mt-0.5 font-bold text-[#ECC074]">
-                            {Number(totalCapacityInput) || 80} տեղ
+                            {Number(totalCapacityInput) || 80}{" "}
+                            {tr("տեղ", "мест", "seats")}
                           </p>
                         </div>
                         <div className="rounded-xl border border-white/10 bg-[#111522] p-3">
-                          <p className="text-[#98A0B3]">Սեղան / աթոռ</p>
+                          <p className="text-[#98A0B3]">
+                            {tr("Սեղան / աթոռ", "Столы / места", "Tables / Seats")}
+                          </p>
                           <p className="mt-0.5 font-bold text-[#FAF6EE]">
                             {Number(tablesCountInput) || 10} ×{" "}
                             {Number(tableCapacityInput) || 10}
                           </p>
                         </div>
                         <div className="rounded-xl border border-white/10 bg-[#111522] p-3">
-                          <p className="text-[#98A0B3]">Մուտք / Անցագիր</p>
+                          <p className="text-[#98A0B3]">
+                            {tr("Մուտք / Անցագիր", "Вход / Пропуск", "Entry / Pass")}
+                          </p>
                           <p className="mt-0.5 font-bold text-[#6EE7B7]">
                             {newMode === "ticket_slot" &&
                             (Number(priceAmdInput) || 0) > 0
-                              ? formatAmd(Number(priceAmdInput))
-                              : "Անվճար"}{" "}
-                            • {allowMultiGuest ? "+1 / Խմբով" : "1 հոգանոց"}
+                              ? formatAmd(Number(priceAmdInput), locale)
+                              : tr("Անվճար", "Бесплатно", "Free")}{" "}
+                            •{" "}
+                            {allowMultiGuest
+                              ? tr("+1 / Խմբով", "+1 / Группой", "+1 / Group")
+                              : tr("1 հոգանոց", "1 человек", "1 person")}
                           </p>
                         </div>
                       </div>
@@ -5223,7 +5890,11 @@ export function OrganizerWorkspaceClient({
                     <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0B0D14]/75 p-4">
                       <div>
                         <label className="block text-[15px] font-semibold text-[#E8EAF0]">
-                          Telegram ծանուցումների համար (ըստ ցանկության)
+                          {tr(
+                            "Telegram ծանուցումների համար (ըստ ցանկության)",
+                            "Telegram для уведомлений (необязательно)",
+                            "Telegram for Notifications (optional)"
+                          )}
                         </label>
                         <input
                           type="text"
@@ -5231,7 +5902,11 @@ export function OrganizerWorkspaceClient({
                           onChange={(e) =>
                             setOrganizerTelegramDraft(e.target.value)
                           }
-                          placeholder="Օրինակ՝ 512345678 կամ @organizator"
+                          placeholder={tr(
+                            "Օրինակ՝ 512345678 կամ @organizator",
+                            "Например: 512345678 или @organizer",
+                            "e.g. 512345678 or @organizer"
+                          )}
                           className="mt-1.5 min-h-[50px] w-full rounded-xl border border-white/15 bg-[#111522] px-4 text-[16px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
                         />
                       </div>
@@ -5240,7 +5915,11 @@ export function OrganizerWorkspaceClient({
                         <div className="space-y-2.5 border-t border-white/10 pt-3.5">
                           <div className="flex items-center justify-between">
                             <p className="text-[15.5px] font-bold text-[#FAF6EE]">
-                              Ժամային սլոթեր (ըստ ցանկության)
+                              {tr(
+                                "Ժամային սլոթեր (ըստ ցանկության)",
+                                "Временные слоты (необязательно)",
+                                "Time Slots (optional)"
+                              )}
                             </p>
                             <button
                               type="button"
@@ -5255,7 +5934,7 @@ export function OrganizerWorkspaceClient({
                               }
                               className="rounded-xl border border-[#DBA354]/50 px-3 py-1.5 text-[14px] font-semibold text-[#F3D192] hover:bg-[#DBA354]/12 cursor-pointer"
                             >
-                              + Ավելացնել ժամ
+                              {tr("+ Ավելացնել ժամ", "+ Добавить слот", "+ Add Slot")}
                             </button>
                           </div>
                           {slotDrafts.map((slot, idx) => (
@@ -5274,7 +5953,7 @@ export function OrganizerWorkspaceClient({
                                   };
                                   setSlotDrafts(next);
                                 }}
-                                placeholder="Օր․՝ 19:00 - 21:00"
+                                placeholder="19:00 - 21:00"
                                 className="min-h-[46px] rounded-xl border border-white/15 bg-[#111522] px-3 text-[15.5px] text-white sm:col-span-7"
                               />
                               <input
@@ -5292,7 +5971,7 @@ export function OrganizerWorkspaceClient({
                                   };
                                   setSlotDrafts(next);
                                 }}
-                                placeholder="Տեղերի քանակ"
+                                placeholder={tr("Տեղերի քանակ", "Кол-во мест", "Seats")}
                                 className="min-h-[46px] rounded-xl border border-white/15 bg-[#111522] px-3 text-[15.5px] font-bold text-white sm:col-span-4"
                               />
                               <button
@@ -5319,7 +5998,7 @@ export function OrganizerWorkspaceClient({
                         className="btn-secondary-dark inline-flex items-center gap-2 px-5 cursor-pointer"
                       >
                         <ArrowLeft className="h-4.5 w-4.5" />
-                        <span>Նախորդ էջ</span>
+                        <span>{tr("Նախորդ էջ", "Назад", "Back")}</span>
                       </button>
 
                       <button
@@ -5328,10 +6007,10 @@ export function OrganizerWorkspaceClient({
                         className="btn-brand px-8 cursor-pointer"
                       >
                         {creating
-                          ? "Ստեղծվում է..."
+                          ? tr("Ստեղծվում է...", "Создание...", "Creating...")
                           : newMode === "invitation"
-                          ? "Ստեղծել հրավիրատոմսը"
-                          : "Ստեղծել միջոցառումը"}
+                          ? tr("Ստեղծել հրավիրատոմսը", "Создать приглашение", "Create Invitation")
+                          : tr("Ստեղծել միջոցառումը", "Создать мероприятие", "Create Event")}
                       </button>
                     </div>
                   </div>
@@ -5350,7 +6029,7 @@ export function OrganizerWorkspaceClient({
               <div className="space-y-3.5 pt-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-[19px] font-bold text-[#FAF6EE]">
-                    Իմ հրավերները ({events.length})
+                    {tr("Իմ հրավերները", "Мои события", "My Events")} ({events.length})
                   </h2>
                   {!showCreateForm && (
                     <button
@@ -5359,7 +6038,9 @@ export function OrganizerWorkspaceClient({
                       className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#DBA354]/45 bg-[#DBA354]/12 px-4 text-[14.5px] font-bold text-[#F3D192] hover:bg-[#DBA354]/20 cursor-pointer"
                     >
                       <Plus className="h-4 w-4" />
-                      <span>Ստեղծել նոր հրավեր</span>
+                      <span>
+                        {tr("Ստեղծել նոր հրավեր", "Создать новое событие", "Create New Event")}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -5378,18 +6059,18 @@ export function OrganizerWorkspaceClient({
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="rounded-full border border-[#DBA354]/45 bg-[#DBA354]/12 px-3 py-1 text-[13px] font-semibold text-[#F3D192]">
-                          {getEventCategoryConfig(ev.event_category, ev.mode).label}
+                          {getLocalizedCategoryConfig(ev.event_category, ev.mode, locale).label}
                         </span>
                         <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-slate-300">
                           {ev.is_public ? (
                             <>
                               <Globe className="h-3.5 w-3.5 text-[#34D399]" />
-                              Հանրային
+                              {tr("Հանրային", "Публичное", "Public")}
                             </>
                           ) : (
                             <>
                               <Lock className="h-3.5 w-3.5" />
-                              Փակ (միայն հղումով)
+                              {tr("Փակ (միայն հղումով)", "Закрытое (по ссылке)", "Private (link only)")}
                             </>
                           )}
                         </span>
@@ -5405,8 +6086,8 @@ export function OrganizerWorkspaceClient({
                       </p>
 
                       <p className="text-[15px] text-slate-300">
-                        Ամրագրված՝ <strong>{ev.reserved_count}</strong> /{" "}
-                        {ev.total_capacity}
+                        {tr("Ամրագրված՝", "Забронировано:", "Reserved:")}{" "}
+                        <strong>{ev.reserved_count}</strong> / {ev.total_capacity}
                       </p>
                     </div>
 
@@ -5422,7 +6103,7 @@ export function OrganizerWorkspaceClient({
                         }}
                         className="btn-brand flex-1 px-4 text-[16px] cursor-pointer"
                       >
-                        Կառավարել
+                        {tr("Կառավարել", "Управлять", "Manage")}
                       </button>
 
                       <button
@@ -5434,21 +6115,25 @@ export function OrganizerWorkspaceClient({
                           )
                         }
                         className="btn-secondary-dark inline-flex items-center gap-1.5 px-3.5 text-[15px] cursor-pointer"
-                        title="Պատճենել գաղտնի կառավարման հղումը"
+                        title={tr(
+                          "Պատճենել գաղտնի կառավարման հղումը",
+                          "Копировать секретную ссылку управления",
+                          "Copy private management link"
+                        )}
                       >
                         {copiedKey === `mng-${ev.id}` ? (
                           <Check className="h-4 w-4 text-[#10B981]" />
                         ) : (
                           <Link2 className="h-4 w-4 text-[#E89B54]" />
                         )}
-                        <span>Գաղտնի հղում</span>
+                        <span>{tr("Գաղտնի հղում", "Magic Link", "Magic Link")}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleDeleteEvent(ev.id)}
                         className="flex min-h-[52px] w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#0B0D13] text-slate-400 hover:border-[#EF4444]/60 hover:text-[#EF4444] cursor-pointer"
-                        title="Հեռացնել"
+                        title={tr("Հեռացնել", "Удалить", "Delete")}
                       >
                         <Trash2 className="h-5 w-5" />
                       </button>
@@ -5477,17 +6162,26 @@ export function OrganizerWorkspaceClient({
       <section className="print-only-sheet p-2 text-black">
         <div className="border-b-2 border-black pb-3 mb-5">
           <p className="text-[12px] uppercase tracking-widest text-gray-600">
-            HEXORA PORTAL • Հյուրերի և սեղանների ցուցակ
+            HEXORA PORTAL •{" "}
+            {tr(
+              "Հյուրերի և սեղանների ցուցակ",
+              "Список гостей и столов",
+              "Guest & Table Seating List"
+            )}
           </p>
           <h1 className="text-[24px] font-bold mt-1">{activeEvent.title}</h1>
           <p className="text-[14px] mt-1">
-            {formatArmenianDate(activeEvent.event_date)} •{" "}
+            {formatArmenianDate(activeEvent.event_date, locale)} •{" "}
             {formatArmenianTime(activeEvent.event_date)} •{" "}
             {activeEvent.location_name}
           </p>
           <p className="text-[13px] mt-1 font-semibold">
-            Հաստատված հյուրեր՝ {liveStats.confirmedGuests} | Փաստացի ներկա՝{" "}
-            {liveStats.checkedInGuests} | Ազատ տեղեր՝ {liveStats.remainingSeats}
+            {tr("Հաստատված հյուրեր՝", "Подтверждено:", "Confirmed:")}{" "}
+            {liveStats.confirmedGuests} |{" "}
+            {tr("Փաստացի ներկա՝", "Пришли:", "Checked in:")}{" "}
+            {liveStats.checkedInGuests} |{" "}
+            {tr("Ազատ տեղեր՝", "Свободно:", "Remaining:")}{" "}
+            {liveStats.remainingSeats}
           </p>
         </div>
 
@@ -5500,19 +6194,22 @@ export function OrganizerWorkspaceClient({
                 className="print-table-block border border-gray-400 rounded-lg p-3"
               >
                 <div className="flex items-center justify-between border-b border-gray-300 pb-1.5 mb-2">
-                  <h2 className="text-[16px] font-bold">{table.label}</h2>
+                  <h2 className="text-[16px] font-bold">
+                    {localizeTableName(table.label, locale)}
+                  </h2>
                   <span className="text-[13px] font-semibold">
-                    Զբաղված՝ {table.occupied} / {table.capacity}
+                    {tr("Զբաղված՝", "Занято:", "Occupied:")} {table.occupied} /{" "}
+                    {table.capacity}
                   </span>
                 </div>
                 <table className="w-full text-left text-[13px] border-collapse">
                   <thead>
                     <tr className="border-b border-gray-300">
                       <th className="py-1 w-8">✓</th>
-                      <th className="py-1 w-20">Աթոռ</th>
-                      <th className="py-1">Հյուրի անունը</th>
-                      <th className="py-1 w-24">Կոդ</th>
-                      <th className="py-1">Կապ / Սլոթ</th>
+                      <th className="py-1 w-20">{tr("Աթոռ", "Место", "Seat")}</th>
+                      <th className="py-1">{tr("Հյուրի անունը", "Имя гостя", "Guest Name")}</th>
+                      <th className="py-1 w-24">{tr("Կոդ", "Код", "Code")}</th>
+                      <th className="py-1">{tr("Կապ / Սլոթ", "Контакт / Слот", "Contact / Slot")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5542,17 +6239,17 @@ export function OrganizerWorkspaceClient({
             <div className="print-table-block border border-gray-400 rounded-lg p-3">
               <div className="flex items-center justify-between border-b border-gray-300 pb-1.5 mb-2">
                 <h2 className="text-[16px] font-bold">
-                  Սեղան չունեցող հյուրեր ({tableDistribution.unassigned.length})
+                  {tr("Սեղան չունեցող հյուրեր", "Гости без стола", "Unassigned Guests")} ({tableDistribution.unassigned.length})
                 </h2>
               </div>
               <table className="w-full text-left text-[13px] border-collapse">
                 <thead>
                   <tr className="border-b border-gray-300">
                     <th className="py-1 w-8">✓</th>
-                    <th className="py-1">Հյուրի անունը</th>
-                    <th className="py-1 w-16">Քանակ</th>
-                    <th className="py-1 w-24">Կոդ</th>
-                    <th className="py-1">Կապ / Սլոթ</th>
+                    <th className="py-1">{tr("Հյուրի անունը", "Имя гостя", "Guest Name")}</th>
+                    <th className="py-1 w-16">{tr("Քանակ", "Кол-во", "Qty")}</th>
+                    <th className="py-1 w-24">{tr("Կոդ", "Код", "Code")}</th>
+                    <th className="py-1">{tr("Կապ / Սլոթ", "Контакт / Слот", "Contact / Slot")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -5578,7 +6275,11 @@ export function OrganizerWorkspaceClient({
         </div>
 
         <p className="mt-6 border-t border-gray-300 pt-2 text-center text-[11px] text-gray-600">
-          HEXORA PORTAL — Հրավեր ու անցագիր • Ստեղծված է HEXORA-ի կողմից • Հայաստան
+          {tr(
+            "HEXORA PORTAL — Հրավեր ու անցագիր • Ստեղծված է HEXORA-ի կողմից • Հայաստան",
+            "HEXORA PORTAL — Приглашения и пропуска • Создано HEXORA • Армения",
+            "HEXORA PORTAL — Invites & QR Pass • Created by HEXORA • Armenia"
+          )}
         </p>
       </section>
     )}

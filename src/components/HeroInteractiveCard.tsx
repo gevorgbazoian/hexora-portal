@@ -14,6 +14,8 @@ import {
   Users,
 } from "lucide-react";
 
+import { useLanguage } from "@/components/LanguageProvider";
+
 export function HeroInteractiveCard({
   invitationSlug,
   ticketSlug,
@@ -21,6 +23,7 @@ export function HeroInteractiveCard({
   invitationSlug?: string;
   ticketSlug?: string;
 }) {
+  const { tr } = useLanguage();
   const [mode, setMode] = useState<"invitation" | "ticket_slot">("invitation");
   const [previewSlot, setPreviewSlot] = useState<0 | 1>(0);
 
@@ -40,7 +43,7 @@ export function HeroInteractiveCard({
       <div
         className="mb-4 grid grid-cols-2 gap-1.5 rounded-2xl border border-[#DBA354]/22 bg-[#10131C]/90 p-1.5 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
         role="tablist"
-        aria-label="Ռեժիմի ընտրություն"
+        aria-label={tr("Ռեժիմի ընտրություն", "Выбор режима", "Select mode")}
       >
         <button
           type="button"
@@ -54,7 +57,7 @@ export function HeroInteractiveCard({
           }`}
         >
           <Sparkles className="h-4 w-4 shrink-0" />
-          <span>Հրավիրատոմս</span>
+          <span>{tr("Հրավիրատոմս", "Приглашение", "Invitation")}</span>
         </button>
 
         <button
@@ -69,7 +72,7 @@ export function HeroInteractiveCard({
           }`}
         >
           <Ticket className="h-4 w-4 shrink-0" />
-          <span>Միջոցառում</span>
+          <span>{tr("Միջոցառում", "Мероприятие", "Event")}</span>
         </button>
       </div>
 
@@ -86,21 +89,21 @@ export function HeroInteractiveCard({
             {/* Վերին պիտակներ */}
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DBA354]/35 bg-[#DBA354]/10 px-3.5 py-1 text-[13.5px] font-semibold text-[#F1CD8B]">
-                Անձնական հրավեր
+                {tr("Անձնական հրավեր", "Личное приглашение", "Personal Invite")}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-1 text-[13.5px] font-semibold text-[#5EEAD4]">
                 <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
-                Ակտիվ անցագիր
+                {tr("Ակտիվ անցագիր", "Активный пропуск", "Active Pass")}
               </span>
             </div>
 
             {/* Վերնագիր */}
             <div className="space-y-1.5">
               <p className="text-[14.5px] font-medium tracking-wide text-[#A6AEBF]">
-                Սրտանց հրավիրում ենք
+                {tr("Սրտանց հրավիրում ենք", "От всего сердца приглашаем", "Warmly inviting you to")}
               </p>
               <h3 className="font-serif-armenian text-[26px] sm:text-[28px] font-bold leading-[1.24] text-[#FAF6EE]">
-                Արամի և Անիի Հարսանիք
+                {tr("Արամի և Անիի Հարսանիք", "Свадьба Арама и Ани", "Aram & Ani's Wedding")}
               </h3>
             </div>
 
@@ -109,24 +112,26 @@ export function HeroInteractiveCard({
               <div className="space-y-1">
                 <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-[#98A0B3]">
                   <Calendar className="h-4 w-4 text-[#DBA354]" />
-                  <span>Ամսաթիվ և ժամ</span>
+                  <span>{tr("Ամսաթիվ և ժամ", "Дата и время", "Date & Time")}</span>
                 </p>
                 <p className="text-[24px] font-bold tracking-tight text-[#FAF6EE]">
                   17:30
                 </p>
-                <p className="text-[14px] text-[#B4BAC8]">Դվին Հոլլ</p>
+                <p className="text-[14px] text-[#B4BAC8]">
+                  {tr("Դվին Հոլլ", "Двин Холл", "Dvin Hall")}
+                </p>
               </div>
 
               <div className="space-y-1 border-l border-[#DBA354]/20 pl-4">
                 <p className="text-[13.5px] font-medium text-[#98A0B3]">
-                  Ձեր սեղանը
+                  {tr("Ձեր սեղանը", "Ваш стол", "Your Table")}
                 </p>
                 <p className="text-[23px] font-bold tracking-tight text-[#ECC074]">
-                  Սեղան № 7
+                  {tr("Սեղան № 7", "Стол № 7", "Table #7")}
                 </p>
                 <p className="flex items-center gap-1.5 text-[14px] text-[#B4BAC8]">
                   <Users className="h-4 w-4 text-[#DBA354]/85" />
-                  <span>2 հյուր</span>
+                  <span>{tr("2 հյուր", "2 гостя", "2 guests")}</span>
                 </p>
               </div>
             </div>
@@ -140,13 +145,13 @@ export function HeroInteractiveCard({
             <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#DBA354]/22 bg-[#0B0D14]/80 p-4">
               <div className="min-w-0 space-y-1">
                 <p className="text-[13.5px] font-medium text-[#98A0B3]">
-                  Մուտքի անհատական QR
+                  {tr("Մուտքի անհատական QR", "Именной QR-пропуск", "Personal Entry QR")}
                 </p>
                 <p className="truncate text-[19px] font-bold text-[#FAF6EE]">
-                  Արմեն Սարգսյան
+                  {tr("Արմեն Սարգսյան", "Армен Саргсян", "Armen Sargsyan")}
                 </p>
                 <p className="text-[14px] text-[#B4BAC8]">
-                  Առանց գրանցման՝ 1 հպումով
+                  {tr("Առանց գրանցման՝ 1 հպումով", "Без регистрации — в 1 клик", "No sign-up — in 1 tap")}
                 </p>
               </div>
 
@@ -161,7 +166,9 @@ export function HeroInteractiveCard({
                 href={`/e/${invitationSlug}`}
                 className="btn-brand flex w-full items-center justify-center gap-2 px-5"
               >
-                <span>Փորձել հրավիրատոմսը</span>
+                <span>
+                  {tr("Փորձել հրավիրատոմսը", "Открыть пример приглашения", "Try Sample Invitation")}
+                </span>
                 <ArrowRight className="h-5 w-5" />
               </Link>
             )}
@@ -171,10 +178,10 @@ export function HeroInteractiveCard({
             {/* Վերին պիտակներ */}
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DBA354]/35 bg-[#DBA354]/10 px-3.5 py-1 text-[13.5px] font-semibold text-[#F1CD8B]">
-                Միջոցառում և ժամեր
+                {tr("Միջոցառում և ժամեր", "Мероприятие и слоты", "Event & Time Slots")}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-1 text-[13.5px] font-semibold text-[#5EEAD4]">
-                Մնացել է 10 տեղ
+                {tr("Մնացել է 10 տեղ", "Осталось 10 мест", "10 seats left")}
               </span>
             </div>
 
@@ -182,22 +189,24 @@ export function HeroInteractiveCard({
             <div className="space-y-1.5">
               <p className="flex items-center gap-1.5 text-[14.5px] font-medium text-[#A6AEBF]">
                 <MapPin className="h-4 w-4 shrink-0 text-[#DBA354]" />
-                <span>Սարյան Արվեստանոց, Երևան</span>
+                <span>
+                  {tr("Սարյան Արվեստանոց, Երևան", "Арт-студия на Сарьяна, Ереван", "Saryan Art Studio, Yerevan")}
+                </span>
               </p>
               <h3 className="font-serif-armenian text-[25px] sm:text-[27px] font-bold leading-[1.24] text-[#FAF6EE]">
-                Կավագործության և գինու երեկո
+                {tr("Կավագործության և գինու երեկո", "Вечер керамики и вина", "Pottery & Wine Evening")}
               </h3>
             </div>
 
             {/* Ինտերակտիվ ժամերի ընտրություն */}
             <div className="space-y-2.5">
               <p className="text-[14px] font-medium text-[#98A0B3]">
-                Ընտրեք հարմար ժամը
+                {tr("Ընտրեք հարմար ժամը", "Выберите удобное время", "Choose a convenient slot")}
               </p>
               <div className="grid grid-cols-2 gap-3">
                 {[
-                  { label: "18:00 - 19:30", seats: "5 ազատ տեղ" },
-                  { label: "20:00 - 21:30", seats: "5 ազատ տեղ" },
+                  { label: "18:00 - 19:30", seats: tr("5 ազատ տեղ", "5 свободных мест", "5 seats left") },
+                  { label: "20:00 - 21:30", seats: tr("5 ազատ տեղ", "5 свободных мест", "5 seats left") },
                 ].map((slot, idx) => {
                   const active = previewSlot === idx;
                   return (
@@ -224,7 +233,7 @@ export function HeroInteractiveCard({
                           active ? "text-[#ECC074]" : "text-[#98A0B3]"
                         }`}
                       >
-                        {active ? "Ընտրված է" : slot.seats}
+                        {active ? tr("Ընտրված է", "Выбрано", "Selected") : slot.seats}
                       </p>
                     </button>
                   );
@@ -241,7 +250,7 @@ export function HeroInteractiveCard({
             <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#DBA354]/22 bg-[#0B0D14]/80 px-4.5 py-4">
               <div>
                 <p className="text-[13.5px] font-medium text-[#98A0B3]">
-                  Պատվերի կոդ
+                  {tr("Պատվերի կոդ", "Код брони", "Booking Code")}
                 </p>
                 <p className="mt-0.5 text-[23px] font-bold tracking-wide text-[#FAF6EE]">
                   #HEX-1042
@@ -249,10 +258,10 @@ export function HeroInteractiveCard({
               </div>
               <div className="text-right">
                 <p className="text-[13.5px] font-medium text-[#98A0B3]">
-                  Մասնակցություն
+                  {tr("Մասնակցություն", "Участие", "Entry Fee")}
                 </p>
                 <p className="mt-0.5 text-[24px] font-extrabold text-[#ECC074]">
-                  12,000 ֏
+                  {tr("12,000 ֏", "12,000 AMD", "12,000 AMD")}
                 </p>
               </div>
             </div>
@@ -262,7 +271,9 @@ export function HeroInteractiveCard({
                 href={`/e/${ticketSlug}`}
                 className="btn-brand flex w-full items-center justify-center gap-2 px-5"
               >
-                <span>Ամրագրել տեղը հիմա</span>
+                <span>
+                  {tr("Ամրագրել տեղը հիմա", "Забронировать место", "Reserve Seat Now")}
+                </span>
                 <ArrowRight className="h-5 w-5" />
               </Link>
             )}

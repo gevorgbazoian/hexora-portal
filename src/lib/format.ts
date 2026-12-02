@@ -1,27 +1,79 @@
-const ARMENIAN_MONTHS = [
-  "Հունվարի",
-  "Փետրվարի",
-  "Մարտի",
-  "Ապրիլի",
-  "Մայիսի",
-  "Հունիսի",
-  "Հուլիսի",
-  "Օգոստոսի",
-  "Սեպտեմբերի",
-  "Հոկտեմբերի",
-  "Նոյեմբերի",
-  "Դեկտեմբերի",
-];
+import type { Locale } from "@/lib/i18n/types";
 
-const ARMENIAN_WEEKDAYS = [
-  "Կիրակի",
-  "Երկուշաբթի",
-  "Երեքշաբթի",
-  "Չորեքշաբթի",
-  "Հինգշաբթի",
-  "Ուրբաթ",
-  "Շաբաթ",
-];
+const MONTHS_BY_LOCALE: Record<Locale, string[]> = {
+  hy: [
+    "Հունվարի",
+    "Փետրվարի",
+    "Մարտի",
+    "Ապրիլի",
+    "Մայիսի",
+    "Հունիսի",
+    "Հուլիսի",
+    "Օգոստոսի",
+    "Սեպտեմբերի",
+    "Հոկտեմբերի",
+    "Նոյեմբերի",
+    "Դեկտեմբերի",
+  ],
+  ru: [
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+  ],
+  en: [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ],
+};
+
+const WEEKDAYS_BY_LOCALE: Record<Locale, string[]> = {
+  hy: [
+    "Կիրակի",
+    "Երկուշաբթի",
+    "Երեքշաբթի",
+    "Չորեքշաբթի",
+    "Հինգշաբթի",
+    "Ուրբաթ",
+    "Շաբաթ",
+  ],
+  ru: [
+    "Воскресенье",
+    "Понедельник",
+    "Вторник",
+    "Среда",
+    "Четверг",
+    "Пятница",
+    "Суббота",
+  ],
+  en: [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+  ],
+};
 
 // Հայաստանը (Asia/Yerevan) մշտապես UTC+4 է՝ առանց ամառային/ձմեռային ժամի անցման։
 // Մաքուր մաթեմատիկական UTC+4 հաշվարկը բացառում է Node.js և բրաուզերների Intl ICU տարբերությունները (0 hydration սխալ)։
@@ -42,19 +94,28 @@ function getYerevanParts(isoDate: string) {
   };
 }
 
-export function formatArmenianDate(isoDate: string): string {
+export function formatArmenianDate(
+  isoDate: string,
+  locale: Locale = "hy"
+): string {
   const p = getYerevanParts(isoDate);
   if (!p) return isoDate;
-  const month = ARMENIAN_MONTHS[p.monthIndex] ?? "";
+  const month = MONTHS_BY_LOCALE[locale]?.[p.monthIndex] ?? "";
+  if (locale === "ru") {
+    return `${p.day} ${month} ${p.year}`;
+  }
   return `${month} ${p.day}, ${p.year}`;
 }
 
-export function formatArmenianDateWithWeekday(isoDate: string): string {
+export function formatArmenianDateWithWeekday(
+  isoDate: string,
+  locale: Locale = "hy"
+): string {
   const p = getYerevanParts(isoDate);
   if (!p) return isoDate;
-  const weekday = ARMENIAN_WEEKDAYS[p.weekdayIndex] ?? "";
-  const month = ARMENIAN_MONTHS[p.monthIndex] ?? "";
-  return `${weekday}, ${month} ${p.day}, ${p.year}`;
+  const weekday = WEEKDAYS_BY_LOCALE[locale]?.[p.weekdayIndex] ?? "";
+  const formattedDate = formatArmenianDate(isoDate, locale);
+  return `${weekday}, ${formattedDate}`;
 }
 
 export function formatArmenianTime(isoDate: string): string {
@@ -64,11 +125,15 @@ export function formatArmenianTime(isoDate: string): string {
 }
 
 // Մաքուր թվերի ձևավորում՝ առանց Intl տարբերությունների (0 Hydration սխալ բոլոր բրաուզերներում)
-export function formatAmd(amount: number): string {
-  if (!amount || amount <= 0) return "Անվճար";
+export function formatAmd(amount: number, locale: Locale = "hy"): string {
+  if (!amount || amount <= 0) {
+    if (locale === "ru") return "Бесплатно";
+    if (locale === "en") return "Free";
+    return "Անվճար";
+  }
   const rounded = Math.round(amount).toString();
   const formatted = rounded.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${formatted} ֏`;
+  return locale === "en" ? `${formatted} AMD` : `${formatted} ֏`;
 }
 
 export function buildGoogleMapsUrl(locationName: string, mapUrl?: string): string {

@@ -21,6 +21,13 @@ import {
 import { CheckInResult } from "@/lib/db/repository";
 import { AdminBookingView } from "@/types/portal";
 import { formatArmenianTime } from "@/lib/format";
+import { useLanguage } from "@/components/LanguageProvider";
+import { Locale } from "@/lib/i18n/types";
+import {
+  localizeSeatName,
+  localizeTableName,
+  translateApiMessage,
+} from "@/lib/i18n/translate-message";
 
 function formatOrdinalHy(raw: string): string {
   const digits = raw.match(/\d+/)?.[0];
@@ -29,11 +36,30 @@ function formatOrdinalHy(raw: string): string {
 }
 
 function formatWelcomeSeatingLine(
+  locale: Locale,
   tableNumber?: string | null,
   seatNumber?: string | null
 ): string | null {
   const cleanTable = tableNumber?.trim() || "";
   const cleanSeat = seatNumber?.trim() || "";
+
+  if (!cleanTable) return null;
+
+  if (locale === "ru") {
+    const tLabel = localizeTableName(cleanTable, "ru");
+    if (cleanSeat) {
+      return `Ваше место: ${tLabel}, ${localizeSeatName(cleanSeat, "ru")}`;
+    }
+    return `Ваше место: ${tLabel}`;
+  }
+
+  if (locale === "en") {
+    const tLabel = localizeTableName(cleanTable, "en");
+    if (cleanSeat) {
+      return `Your seat: ${tLabel}, ${localizeSeatName(cleanSeat, "en")}`;
+    }
+    return `Your seat: ${tLabel}`;
+  }
 
   if (cleanTable && cleanSeat) {
     const tableDigits = cleanTable.match(/\d+/)?.[0];
@@ -42,13 +68,10 @@ function formatWelcomeSeatingLine(
       : cleanTable;
     return `Ձեր տեղը՝ ${tablePart}, ${formatOrdinalHy(cleanSeat)} աթոռ`;
   }
-  if (cleanTable) {
-    const tableDigits = cleanTable.match(/\d+/)?.[0];
-    return tableDigits
-      ? `Ձեր տեղը՝ ${formatOrdinalHy(tableDigits)} սեղան`
-      : `Ձեր տեղը՝ ${cleanTable}`;
-  }
-  return null;
+  const tableDigits = cleanTable.match(/\d+/)?.[0];
+  return tableDigits
+    ? `Ձեր տեղը՝ ${formatOrdinalHy(tableDigits)} սեղան`
+    : `Ձեր տեղը՝ ${cleanTable}`;
 }
 
 function playCheckInFeedback(
@@ -137,6 +160,7 @@ export function QrScannerPanel({
   manageToken?: string;
   bookings?: AdminBookingView[];
 }) {
+  const { locale, tr } = useLanguage();
   const scannerContainerId = "hexora-qr-reader";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const scannerRef = useRef<any>(null);
@@ -229,13 +253,17 @@ export function QrScannerPanel({
         playCheckInFeedback("not_found", soundEnabled);
         setResult({
           status: "not_found",
-          message: "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+          message: tr(
+            "Կապի խնդիր։ Խնդրում ենք փորձել կրկին։",
+            "Ошибка соединения. Пожалуйста, попробуйте снова.",
+            "Connection error. Please try again."
+          ),
         });
       } finally {
         setVerifying(false);
       }
     },
-    [eventId, manageToken, onCheckedIn, soundEnabled]
+    [eventId, manageToken, onCheckedIn, soundEnabled, tr]
   );
 
   const startCamera = useCallback(async () => {
@@ -280,11 +308,15 @@ export function QrScannerPanel({
     } catch (err) {
       console.error("Camera start error:", err);
       setCameraError(
-        "Չհաջողվեց միացնել տեսախցիկը։ Ստուգեք տեսախցիկի թույլտվությունը կամ մուտքագրեք անցագրի կոդը ձեռքով։"
+        tr(
+          "Չհաջողվեց միացնել տեսախցիկը։ Ստուգեք տեսախցիկի թույլտվությունը կամ մուտքագրեք անցագրի կոդը ձեռքով։",
+          "Не удалось включить камеру. Проверьте разрешение камеры или введите код вручную.",
+          "Could not start the camera. Check camera permissions or enter the pass code manually."
+        )
       );
       setCameraActive(false);
     }
-  }, [stopCamera, verifyCode]);
+  }, [stopCamera, tr, verifyCode]);
 
   useEffect(() => {
     return () => {
@@ -313,6 +345,7 @@ export function QrScannerPanel({
         const isAlreadyUsed = result.status === "already_used";
         const isPending = result.status === "pending";
         const seatingLine = formatWelcomeSeatingLine(
+          locale,
           result.table_number,
           result.seat_number
         );
@@ -357,22 +390,42 @@ export function QrScannerPanel({
                 {isValid ? (
                   <span className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/55 bg-[#10B981]/18 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#6EE7B7]">
                     <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
-                    <span>Վավեր է • Առաջին մուտք</span>
+                    <span>
+                      {tr(
+                        "Վավեր է • Առաջին մուտք",
+                        "Действителен • Первый вход",
+                        "Valid • First Entry"
+                      )}
+                    </span>
                   </span>
                 ) : isAlreadyUsed ? (
                   <span className="inline-flex items-center gap-2 rounded-full border border-[#F59E0B]/60 bg-gradient-to-r from-[#F59E0B]/20 to-[#EF4444]/20 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCD34D]">
                     <AlertTriangle className="h-4.5 w-4.5 text-[#FBBF24]" />
-                    <span>Արդեն օգտագործված է</span>
+                    <span>
+                      {tr("Արդեն օգտագործված է", "Уже использован", "Already Used")}
+                    </span>
                   </span>
                 ) : isPending ? (
                   <span className="inline-flex items-center gap-2 rounded-full border border-[#EF4444]/60 bg-[#EF4444]/20 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCA5A5]">
                     <Clock className="h-4.5 w-4.5 text-[#F87171]" />
-                    <span>Անվավեր • Վճարումը հաստատված չէ</span>
+                    <span>
+                      {tr(
+                        "Անվավեր • Վճարումը հաստատված չէ",
+                        "Недействителен • Оплата не подтверждена",
+                        "Invalid • Payment Not Approved"
+                      )}
+                    </span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-2 rounded-full border border-[#EF4444]/60 bg-[#EF4444]/20 px-4 py-1.5 text-[14.5px] font-bold uppercase tracking-wider text-[#FCA5A5]">
                     <XCircle className="h-4.5 w-4.5 text-[#F87171]" />
-                    <span>Անվավեր կամ չգտնված QR</span>
+                    <span>
+                      {tr(
+                        "Անվավեր կամ չգտնված QR",
+                        "Недействительный или ненайденный QR",
+                        "Invalid or Not Found QR"
+                      )}
+                    </span>
                   </span>
                 )}
               </div>
@@ -381,7 +434,11 @@ export function QrScannerPanel({
               {isValid && result.guest_name ? (
                 <div className="mt-6 space-y-5">
                   <h2 className="font-serif-armenian text-[30px] font-bold leading-snug text-[#FAF6EE] sm:text-[36px]">
-                    Բարի գալուստ, {result.guest_name}
+                    {tr(
+                      `Բարի գալուստ, ${result.guest_name}`,
+                      `Добро пожаловать, ${result.guest_name}`,
+                      `Welcome, ${result.guest_name}`
+                    )}
                   </h2>
 
                   {seatingLine ? (
@@ -392,10 +449,10 @@ export function QrScannerPanel({
                       <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2.5 text-[15.5px] font-bold">
                         {result.table_number && (
                           <span className="rounded-full border border-[#E8BA6B]/50 bg-[#08090D]/80 px-4 py-1.5 text-[#F5D69B]">
-                            {result.table_number}
+                            {localizeTableName(result.table_number, locale)}
                             {result.seat_number
-                              ? ` • Աթոռ № ${result.seat_number}`
-                              : " • Աթոռը նշանակված չէ"}
+                              ? ` • ${localizeSeatName(result.seat_number, locale)}`
+                              : ` • ${tr("Աթոռը նշանակված չէ", "Место не назначено", "Seat not assigned")}`}
                           </span>
                         )}
                         {result.slot_label && (
@@ -408,8 +465,11 @@ export function QrScannerPanel({
                   ) : (
                     <div className="rounded-2xl border border-white/12 bg-[#0B0D14]/80 px-5 py-4">
                       <p className="text-[16px] font-medium text-[#B8BECB]">
-                        Տեղը դեռ նշանակված չէ • Կազմակերպիչը կարող է նշանակել
-                        սեղանն ու աթոռը կաբինետից
+                        {tr(
+                          "Տեղը դեռ նշանակված չէ • Կազմակերպիչը կարող է նշանակել սեղանն ու աթոռը կաբինետից",
+                          "Место ещё не назначено • Организатор может назначить стол и стул в профиле",
+                          "Seat not yet assigned • Organizer can assign a table and seat from their workspace"
+                        )}
                       </p>
                     </div>
                   )}
@@ -418,7 +478,8 @@ export function QrScannerPanel({
                     <div className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/35 bg-[#10B981]/12 px-4 py-1.5 text-[15px] font-bold text-[#6EE7B7]">
                       <Clock className="h-4 w-4 text-[#34D399]" />
                       <span>
-                        Մուտքի ժամը՝ {formatArmenianTime(result.checked_in_at)}
+                        {tr("Մուտքի ժամը՝", "Время входа:", "Check-in time:")}{" "}
+                        {formatArmenianTime(result.checked_in_at)}
                       </span>
                     </div>
                   )}
@@ -433,7 +494,11 @@ export function QrScannerPanel({
               ) : isAlreadyUsed ? (
                 <div className="mt-6 space-y-4">
                   <h2 className="font-serif-armenian text-[28px] font-bold leading-snug text-[#FAF6EE] sm:text-[32px]">
-                    Կրկնակի մուտքի փորձ
+                    {tr(
+                      "Կրկնակի մուտքի փորձ",
+                      "Попытка повторного входа",
+                      "Duplicate Entry Attempt"
+                    )}
                   </h2>
 
                   <div className="rounded-2xl border border-[#F59E0B]/45 bg-[#0B0D14]/85 p-5 space-y-2.5">
@@ -444,19 +509,30 @@ export function QrScannerPanel({
                     )}
                     {result.checked_in_at ? (
                       <p className="text-[18px] font-bold text-[#FCD34D]">
-                        Արդեն մուտք է գործել{" "}
-                        {formatArmenianTime(result.checked_in_at)}-ին
+                        {tr(
+                          `Արդեն մուտք է գործել ${formatArmenianTime(result.checked_in_at)}-ին`,
+                          `Уже вошёл в ${formatArmenianTime(result.checked_in_at)}`,
+                          `Already checked in at ${formatArmenianTime(result.checked_in_at)}`
+                        )}
                       </p>
                     ) : (
                       <p className="text-[17px] font-bold text-[#FCA5A5]">
-                        Այս QR անցագիրն արդեն սկանավորվել է
+                        {tr(
+                          "Այս QR անցագիրն արդեն սկանավորվել է",
+                          "Этот QR-пропуск уже был отсканирован",
+                          "This QR pass has already been scanned"
+                        )}
                       </p>
                     )}
                     {(result.table_number || result.seat_number) && (
                       <p className="pt-1 text-[16px] font-semibold text-[#ECC074]">
                         {[
-                          result.table_number,
-                          result.seat_number ? `Աթոռ № ${result.seat_number}` : null,
+                          result.table_number
+                            ? localizeTableName(result.table_number, locale)
+                            : null,
+                          result.seat_number
+                            ? localizeSeatName(result.seat_number, locale)
+                            : null,
                         ]
                           .filter(Boolean)
                           .join(" • ")}
@@ -464,7 +540,7 @@ export function QrScannerPanel({
                     )}
                     {result.order_code && (
                       <p className="text-[14px] text-[#98A0B3]">
-                        Անցագիր՝ #{result.order_code}
+                        {tr("Անցագիր՝", "Пропуск:", "Pass:")} #{result.order_code}
                       </p>
                     )}
                   </div>
@@ -472,12 +548,20 @@ export function QrScannerPanel({
               ) : (
                 <div className="mt-6 space-y-4">
                   <h2 className="font-serif-armenian text-[28px] font-bold leading-snug text-[#FAF6EE] sm:text-[32px]">
-                    {result.message}
+                    {translateApiMessage(result.message, locale)}
                   </h2>
                   <p className="text-[16px] font-semibold text-[#FCA5A5]">
                     {isPending
-                      ? "Կազմակերպիչը դեռ չի հաստատել վճարումը • Մուտքն արգելված է"
-                      : "Մուտքն արգելված է • Ստուգեք QR կոդը"}
+                      ? tr(
+                          "Կազմակերպիչը դեռ չի հաստատել վճարումը • Մուտքն արգելված է",
+                          "Организатор ещё не подтвердил оплату • Вход запрещён",
+                          "Payment has not been approved yet • Entry denied"
+                        )
+                      : tr(
+                          "Մուտքն արգելված է • Ստուգեք QR կոդը",
+                          "Вход запрещён • Проверьте QR-код",
+                          "Entry denied • Check the QR code"
+                        )}
                   </p>
                   {result.guest_name && (
                     <div className="rounded-2xl border border-[#EF4444]/35 bg-[#0B0D14]/80 p-4 space-y-1">
@@ -505,7 +589,13 @@ export function QrScannerPanel({
                 className="btn-brand mt-7 flex min-h-[58px] w-full items-center justify-center gap-2.5 px-8 text-[18.5px] cursor-pointer"
               >
                 <RefreshCw className="h-5 w-5" />
-                <span>Սկանավորել հաջորդ հյուրին</span>
+                <span>
+                  {tr(
+                    "Սկանավորել հաջորդ հյուրին",
+                    "Сканировать следующего гостя",
+                    "Scan Next Guest"
+                  )}
+                </span>
               </button>
             </div>
           </div>
@@ -518,12 +608,26 @@ export function QrScannerPanel({
           <div>
             <h2 className="flex items-center gap-2.5 text-[22px] font-bold text-white">
               <ScanLine className="h-6 w-6 text-[#E89B54]" />
-              <span>Մուտքի արագ QR ստուգում</span>
+              <span>
+                {tr(
+                  "Մուտքի արագ QR ստուգում",
+                  "Быстрая QR-проверка входа",
+                  "Fast QR Door Check-in"
+                )}
+              </span>
             </h2>
             <p className="mt-1 text-[16px] text-slate-300">
               {eventTitle
-                ? `Կապված է միայն «${eventTitle}» միջոցառման հետ։`
-                : "Ուղղեք հեռախոսի տեսախցիկը հյուրի անցագրի QR կոդի վրա։"}
+                ? tr(
+                    `Կապված է միայն «${eventTitle}» միջոցառման հետ։`,
+                    `Привязано только к мероприятию «${eventTitle}».`,
+                    `Locked to event "${eventTitle}".`
+                  )
+                : tr(
+                    "Ուղղեք հեռախոսի տեսախցիկը հյուրի անցագրի QR կոդի վրա։",
+                    "Наведите камеру телефона на QR-код пропуска гостя.",
+                    "Point your phone camera at the guest's QR pass."
+                  )}
             </p>
           </div>
 
@@ -532,17 +636,21 @@ export function QrScannerPanel({
               type="button"
               onClick={() => setSoundEnabled((v) => !v)}
               className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[15px] font-semibold text-slate-200 hover:border-[#E89B54] cursor-pointer"
-              title="Միացնել կամ անջատել սկաների ձայնը"
+              title={tr(
+                "Միացնել կամ անջատել սկաների ձայնը",
+                "Включить или выключить звук сканера",
+                "Toggle scanner sound"
+              )}
             >
               {soundEnabled ? (
                 <>
                   <Volume2 className="h-5 w-5 text-[#10B981]" />
-                  <span>Ձայն՝ միացված</span>
+                  <span>{tr("Ձայն՝ միացված", "Звук: вкл", "Sound: On")}</span>
                 </>
               ) : (
                 <>
                   <VolumeX className="h-5 w-5 text-slate-400" />
-                  <span>Ձայն՝ անջատված</span>
+                  <span>{tr("Ձայն՝ անջատված", "Звук: выкл", "Sound: Off")}</span>
                 </>
               )}
             </button>
@@ -554,7 +662,9 @@ export function QrScannerPanel({
                 className="btn-brand inline-flex items-center justify-center gap-2 px-6 cursor-pointer"
               >
                 <Camera className="h-5 w-5" />
-                <span>Միացնել տեսախցիկը</span>
+                <span>
+                  {tr("Միացնել տեսախցիկը", "Включить камеру", "Start Camera")}
+                </span>
               </button>
             ) : (
               <button
@@ -563,7 +673,9 @@ export function QrScannerPanel({
                 className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-[#EF4444]/50 bg-[#EF4444]/15 px-5 text-[17px] font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/25 cursor-pointer"
               >
                 <CameraOff className="h-5 w-5" />
-                <span>Անջատել տեսախցիկը</span>
+                <span>
+                  {tr("Անջատել տեսախցիկը", "Выключить камеру", "Stop Camera")}
+                </span>
               </button>
             )}
           </div>
@@ -584,17 +696,24 @@ export function QrScannerPanel({
               type="button"
               onClick={startCamera}
               className="group flex w-full flex-col items-center justify-center px-6 py-10 text-center transition hover:bg-[#DBA354]/[0.06] cursor-pointer"
-              aria-label="Միացնել տեսախցիկը"
+              aria-label={tr("Միացնել տեսախցիկը", "Включить камеру", "Start camera")}
             >
               <div className="flex h-20 w-20 items-center justify-center rounded-3xl border-2 border-[#E8BA6B]/60 bg-[#DBA354]/14 text-[#F3D192] shadow-[0_10px_28px_-10px_rgba(219,163,84,0.6)] transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
                 <Camera className="h-9 w-9" />
               </div>
               <p className="mt-4 text-[18.5px] font-bold text-[#FAF6EE]">
-                Սեղմեք տեսախցիկի վրա՝ սկանավորելու համար
+                {tr(
+                  "Սեղմեք տեսախցիկի վրա՝ սկանավորելու համար",
+                  "Нажмите на камеру, чтобы начать сканирование",
+                  "Tap the camera icon to start scanning"
+                )}
               </p>
               <p className="mt-1 max-w-sm text-[15px] text-[#98A0B3]">
-                Կարող եք սեղմել այս իքոնի կամ վերևի «Միացնել տեսախցիկը» կոճակի
-                վրա։
+                {tr(
+                  "Կարող եք սեղմել այս իքոնի կամ վերևի «Միացնել տեսախցիկը» կոճակի վրա։",
+                  "Вы можете нажать на эту иконку или кнопку «Включить камеру» выше.",
+                  "Tap here or use the Start Camera button above."
+                )}
               </p>
             </button>
           )}
@@ -613,11 +732,20 @@ export function QrScannerPanel({
           <div>
             <h3 className="flex items-center gap-2 text-[20px] font-bold text-white">
               <Search className="h-5 w-5 text-[#E8BA6B]" />
-              <span>Արագ որոնում անունով կամ հեռախոսահամարով</span>
+              <span>
+                {tr(
+                  "Արագ որոնում անունով կամ հեռախոսահամարով",
+                  "Быстрый поиск по имени или телефону",
+                  "Quick Search by Name or Phone"
+                )}
+              </span>
             </h3>
             <p className="mt-1 text-[14.5px] text-slate-400">
-              Եթե հյուրը չունի QR կոդը իր հետ, գրեք նրա անունը կամ հեռախոսահամարը
-              և 1 սեղմումով նշեք մուտքը։
+              {tr(
+                "Եթե հյուրը չունի QR կոդը իր հետ, գրեք նրա անունը կամ հեռախոսահամարը և 1 սեղմումով նշեք մուտքը։",
+                "Если у гостя нет QR-кода под рукой, введите имя или номер телефона и отметьте вход в 1 клик.",
+                "If a guest doesn't have their QR handy, search by name or phone and check them in with 1 tap."
+              )}
             </p>
           </div>
 
@@ -627,7 +755,11 @@ export function QrScannerPanel({
               type="text"
               value={guestLookupQuery}
               onChange={(e) => setGuestLookupQuery(e.target.value)}
-              placeholder="Գրեք հյուրի անունը կամ հեռախոսահամարը (օր․՝ Արամ կամ 99 12 34)..."
+              placeholder={tr(
+                "Գրեք հյուրի անունը կամ հեռախոսահամարը (օր․՝ Արամ կամ 99 12 34)...",
+                "Введите имя гостя или телефон (например, Арам или 99 12 34)...",
+                "Enter guest name or phone (e.g. Aram or 99 12 34)..."
+              )}
               className="min-h-[54px] w-full rounded-2xl border border-white/15 bg-[#0B0D13] pl-11 pr-10 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none"
             />
             {guestLookupQuery && (
@@ -635,7 +767,7 @@ export function QrScannerPanel({
                 type="button"
                 onClick={() => setGuestLookupQuery("")}
                 className="absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
-                aria-label="Մաքրել որոնումը"
+                aria-label={tr("Մաքրել որոնումը", "Очистить поиск", "Clear search")}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -646,7 +778,11 @@ export function QrScannerPanel({
             <div className="space-y-2.5">
               {matchedGuests.length === 0 ? (
                 <p className="rounded-2xl border border-white/10 bg-[#0B0D13]/80 px-4 py-3 text-[15px] text-slate-400">
-                  Այս տվյալներով հաստատված հյուր չի գտնվել։
+                  {tr(
+                    "Այս տվյալներով հաստատված հյուր չի գտնվել։",
+                    "Подтверждённых гостей по этому запросу не найдено.",
+                    "No confirmed guest found for this query."
+                  )}
                 </p>
               ) : (
                 matchedGuests.map((bk) => {
@@ -667,8 +803,10 @@ export function QrScannerPanel({
                           </span>
                           {bk.table_number && (
                             <span className="rounded-lg border border-[#DBA354]/35 bg-[#DBA354]/14 px-2.5 py-0.5 text-[13px] font-bold text-[#F3D192]">
-                              {bk.table_number}
-                              {bk.seat_number ? ` • Աթոռ № ${bk.seat_number}` : ""}
+                              {localizeTableName(bk.table_number, locale)}
+                              {bk.seat_number
+                                ? ` • ${localizeSeatName(bk.seat_number, locale)}`
+                                : ""}
                             </span>
                           )}
                         </div>
@@ -681,7 +819,8 @@ export function QrScannerPanel({
                           )}
                           {alreadyIn && bk.checked_in_at && (
                             <span className="text-[#FCA5A5]">
-                              Մուտք է գործել՝ {formatArmenianTime(bk.checked_in_at)}
+                              {tr("Մուտք է գործել՝", "Вошёл в", "Checked in:")}{" "}
+                              {formatArmenianTime(bk.checked_in_at)}
                             </span>
                           )}
                         </div>
@@ -691,12 +830,20 @@ export function QrScannerPanel({
                         {alreadyIn ? (
                           <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/15 px-4 text-[14px] font-bold text-[#FCA5A5]">
                             <CheckCircle2 className="h-4 w-4" />
-                            <span>Արդեն ներկա է</span>
+                            <span>
+                              {tr("Արդեն ներկա է", "Уже внутри", "Already In")}
+                            </span>
                           </span>
                         ) : isPending ? (
                           <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-4 text-[14px] font-bold text-[#FCD34D]">
                             <Clock className="h-4 w-4" />
-                            <span>Վճարումը սպասման մեջ է</span>
+                            <span>
+                              {tr(
+                                "Վճարումը սպասման մեջ է",
+                                "Оплата на проверке",
+                                "Payment Pending"
+                              )}
+                            </span>
                           </span>
                         ) : (
                           <button
@@ -706,7 +853,9 @@ export function QrScannerPanel({
                             className="btn-brand inline-flex !min-h-[46px] w-full sm:w-auto items-center justify-center gap-2 px-5 text-[15px] cursor-pointer"
                           >
                             <UserCheck className="h-4.5 w-4.5" />
-                            <span>Նշել մուտքը</span>
+                            <span>
+                              {tr("Նշել մուտքը", "Отметить вход", "Check In")}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -723,7 +872,13 @@ export function QrScannerPanel({
       <div className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-7">
         <h3 className="flex items-center gap-2 text-[20px] font-bold text-white">
           <Keyboard className="h-5 w-5 text-[#E89B54]" />
-          <span>Ստուգել պատվերի կամ անցագրի կոդով</span>
+          <span>
+            {tr(
+              "Ստուգել պատվերի կամ անցագրի կոդով",
+              "Проверить по коду заказа или пропуска",
+              "Verify by Booking or Pass Code"
+            )}
+          </span>
         </h3>
         <form
           onSubmit={handleManualSubmit}
@@ -733,7 +888,11 @@ export function QrScannerPanel({
             type="text"
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
-            placeholder="Մուտքագրեք պատվերի կոդը, օր․՝ HEX-1007"
+            placeholder={tr(
+              "Մուտքագրեք պատվերի կոդը, օր․՝ HEX-1007",
+              "Введите код заказа, например HEX-1007",
+              "Enter booking code, e.g. HEX-1007"
+            )}
             className="min-h-[54px] flex-1 rounded-2xl border border-white/15 bg-[#0B0D13] px-4 text-[19px] text-white placeholder:text-slate-500 focus:border-[#E89B54] focus:outline-none"
           />
           <button
@@ -741,7 +900,9 @@ export function QrScannerPanel({
             disabled={verifying || !manualCode.trim()}
             className="btn-brand px-7 cursor-pointer"
           >
-            {verifying ? "Ստուգվում է..." : "Ստուգել մուտքը"}
+            {verifying
+              ? tr("Ստուգվում է...", "Проверка...", "Checking...")
+              : tr("Ստուգել մուտքը", "Проверить вход", "Verify Entry")}
           </button>
         </form>
       </div>
@@ -750,7 +911,7 @@ export function QrScannerPanel({
       {recentScans.length > 0 && (
         <div className="rounded-3xl border border-white/10 bg-[#121622] p-5 sm:p-6">
           <h3 className="text-[18px] font-bold text-white">
-            Վերջին ստուգումները
+            {tr("Վերջին ստուգումները", "Последние проверки", "Recent Scans")}
           </h3>
           <div className="mt-3 space-y-2.5">
             {recentScans.map((scan, idx) => (
@@ -760,13 +921,14 @@ export function QrScannerPanel({
               >
                 <div>
                   <p className="text-[17px] font-bold text-white">
-                    {scan.guest_name || "Անհայտ կոդ"}
+                    {scan.guest_name ||
+                      tr("Անհայտ կոդ", "Неизвестный код", "Unknown Code")}
                   </p>
                   <p className="text-[14px] text-slate-400">
-                    {scan.message}
+                    {translateApiMessage(scan.message, locale)}
                     {scan.order_code ? ` • #${scan.order_code}` : ""}
                     {scan.status === "already_used" && scan.checked_in_at
-                      ? ` • Մուտք՝ ${formatArmenianTime(scan.checked_in_at)}`
+                      ? ` • ${tr("Մուտք՝", "Вход:", "In:")} ${formatArmenianTime(scan.checked_in_at)}`
                       : ""}
                   </p>
                 </div>
@@ -780,12 +942,12 @@ export function QrScannerPanel({
                   }`}
                 >
                   {scan.status === "valid"
-                    ? "Մուտքը թույլատրված է"
+                    ? tr("Մուտքը թույլատրված է", "Вход разрешён", "Allowed")
                     : scan.status === "already_used"
-                    ? "Արդեն օգտագործված"
+                    ? tr("Արդեն օգտագործված", "Уже использован", "Already Used")
                     : scan.status === "pending"
-                    ? "Սպասման մեջ"
-                    : "Մերժված / Չի գտնվել"}
+                    ? tr("Սպասման մեջ", "На проверке", "Pending")
+                    : tr("Մերժված / Չի գտնվել", "Отклонён / Не найден", "Rejected / Not Found")}
                 </span>
               </div>
             ))}

@@ -3,6 +3,45 @@
 import { useEffect, useRef, useState } from "react";
 import { MapPin, Search, X } from "lucide-react";
 import { filterLocalVenues } from "@/lib/armenia-venues";
+import { useLanguage } from "@/components/LanguageProvider";
+import { Locale } from "@/lib/i18n/types";
+
+const VENUE_CATEGORY_I18N: Record<string, { ru: string; en: string }> = {
+  "Հանդիսությունների սրահ": { ru: "Банкетный зал", en: "Banquet Hall" },
+  "Ռեստորան / Սրահ": { ru: "Ресторан / Зал", en: "Restaurant / Hall" },
+  "Ռեստորան / Երեկո": { ru: "Ресторан / Вечер", en: "Restaurant / Lounge" },
+  "Ռեստորան": { ru: "Ресторан", en: "Restaurant" },
+  "Հյուրանոց / Կորպորատիվ": { ru: "Отель / Корпоратив", en: "Hotel / Corporate" },
+  "Հյուրանոց / Սրահ": { ru: "Отель / Зал", en: "Hotel / Hall" },
+  "Տեռասա / Երեկո": { ru: "Терраса / Вечер", en: "Terrace / Evening" },
+  "Սրահ / Հյուրանոց": { ru: "Зал / Отель", en: "Hall / Hotel" },
+  "Ընտանեկան ռեստորան": { ru: "Семейный ресторан", en: "Family Restaurant" },
+  "Համերգասրահ": { ru: "Концертный зал", en: "Concert Hall" },
+  "Վորքշոփ / Գինու երեկո": { ru: "Воркшоп / Винный вечер", en: "Workshop / Wine Evening" },
+  "Ակումբ / Կենդանի երաժշտություն": { ru: "Клуб / Живая музыка", en: "Club / Live Music" },
+  "Ակումբ (Club)": { ru: "Клуб", en: "Club" },
+  "Եկեղեցի": { ru: "Церковь", en: "Church" },
+  "Եկեղեցի / Վանք": { ru: "Церковь / Монастырь", en: "Church / Monastery" },
+  "Հյուրանոց / Հանգստավայր": { ru: "Отель / Курорт", en: "Hotel / Resort" },
+  "Հյուրանոց / Ռեստորան": { ru: "Отель / Ресторан", en: "Hotel / Restaurant" },
+};
+
+const VENUE_CITY_I18N: Record<string, { ru: string; en: string }> = {
+  "Երևան": { ru: "Ереван", en: "Yerevan" },
+  "Աբովյան": { ru: "Абовян", en: "Abovyan" },
+  "Էջմիածին": { ru: "Эчмиадзин", en: "Etchmiadzin" },
+  "Արագածոտն": { ru: "Арагацотн", en: "Aragatsotn" },
+  "Ծաղկաձոր": { ru: "Цахкадзор", en: "Tsaghkadzor" },
+  "Դիլիջան": { ru: "Дилижан", en: "Dilijan" },
+  "Գյումրի": { ru: "Гюмри", en: "Gyumri" },
+};
+
+function localizeVenueSublabel(category: string, city: string, locale: Locale): string {
+  if (locale === "hy") return `${category} • ${city}`;
+  const cat = VENUE_CATEGORY_I18N[category]?.[locale] || category;
+  const cty = VENUE_CITY_I18N[city]?.[locale] || city;
+  return `${cat} • ${cty}`;
+}
 
 interface PlaceOption {
   label: string;
@@ -26,13 +65,14 @@ export function VenueAutocompleteInput({
   hasError?: boolean;
   required?: boolean;
 }) {
+  const { locale, tr } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [options, setOptions] = useState<PlaceOption[]>(() =>
     filterLocalVenues("").map((v) => ({
       label: v.fullLabel,
-      sublabel: `${v.category} • ${v.city}`,
+      sublabel: localizeVenueSublabel(v.category, v.city, locale),
       mapUrl: v.mapUrl,
       source: "curated",
     }))
@@ -56,7 +96,7 @@ export function VenueAutocompleteInput({
   useEffect(() => {
     const localImmediate: PlaceOption[] = filterLocalVenues(value).map((v) => ({
       label: v.fullLabel,
-      sublabel: `${v.category} • ${v.city}`,
+      sublabel: localizeVenueSublabel(v.category, v.city, locale),
       mapUrl: v.mapUrl,
       source: "curated",
     }));
@@ -92,7 +132,7 @@ export function VenueAutocompleteInput({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [value, open]);
+  }, [value, open, locale]);
 
   return (
     <div ref={containerRef} className="relative">
@@ -108,7 +148,12 @@ export function VenueAutocompleteInput({
             setOpen(true);
           }}
           placeholder={
-            placeholder || "Որոնեք սրահ, ռեստորան կամ գրեք հասցեն ձեռքով..."
+            placeholder ||
+            tr(
+              "Որոնեք սրահ, ռեստորան կամ գրեք հասցեն ձեռքով...",
+              "Найдите зал, ресторан или введите адрес вручную...",
+              "Search a hall, restaurant, or type address manually..."
+            )
           }
           className={`mt-1.5 min-h-[52px] w-full rounded-2xl border bg-[#0B0D14] pl-11 pr-10 text-[17px] text-white placeholder:text-slate-500 focus:border-[#E8BA6B] focus:outline-none ${
             hasError ? "border-[#EF4444]" : "border-white/15"
@@ -121,7 +166,7 @@ export function VenueAutocompleteInput({
               onChange("");
               setOpen(true);
             }}
-            aria-label="Մաքրել վայրը"
+            aria-label={tr("Մաքրել վայրը", "Очистить место", "Clear venue")}
             className="absolute right-3 top-1/2 -translate-y-1/2 mt-0.5 rounded-lg p-1 text-[#98A0B3] hover:bg-white/10 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -134,10 +179,22 @@ export function VenueAutocompleteInput({
           <div className="flex items-center justify-between px-3 py-1.5 text-[12px] font-semibold text-[#98A0B3]">
             <span>
               {value.trim()
-                ? "Համընկնող սրահներ և հասցեներ"
-                : "Հայտնի սրահներ և վայրեր (կամ գրեք ձեռքով)"}
+                ? tr(
+                    "Համընկնող սրահներ և հասցեներ",
+                    "Подходящие залы и адреса",
+                    "Matching venues & addresses"
+                  )
+                : tr(
+                    "Հայտնի սրահներ և վայրեր (կամ գրեք ձեռքով)",
+                    "Популярные залы и места (или введите вручную)",
+                    "Popular venues (or type manually)"
+                  )}
             </span>
-            {loading && <span className="text-[#E8BA6B]">Որոնվում է...</span>}
+            {loading && (
+              <span className="text-[#E8BA6B]">
+                {tr("Որոնվում է...", "Поиск...", "Searching...")}
+              </span>
+            )}
           </div>
 
           {options.length > 0 ? (
@@ -170,7 +227,11 @@ export function VenueAutocompleteInput({
             </div>
           ) : (
             <p className="px-3 py-3 text-[13.5px] text-[#B8BECB]">
-              Այս անվանումը ցանկում չկա — կարող եք ազատ պահել Ձեր գրած հասցեն։
+              {tr(
+                "Այս անվանումը ցանկում չկա — կարող եք ազատ պահել Ձեր գրած հասցեն։",
+                "Этого названия нет в списке — вы можете оставить введённый адрес.",
+                "Not in our list — feel free to keep the address you typed."
+              )}
             </p>
           )}
         </div>

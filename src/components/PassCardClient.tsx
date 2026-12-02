@@ -21,6 +21,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { ArmenianOrnament } from "@/components/ArmenianOrnament";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { useLanguage } from "@/components/LanguageProvider";
 import { HexoraSignatureBar } from "@/components/SiteFooter";
 import { PublicPassItem, PublicPassView } from "@/types/portal";
 import {
@@ -29,11 +31,19 @@ import {
   formatArmenianDate,
   formatArmenianTime,
 } from "@/lib/format";
+import { Locale } from "@/lib/i18n/types";
+import { pickLocale } from "@/lib/i18n/dictionaries";
 
-function getStatusInfo(item: PublicPassItem, nowMs: number | null) {
+function getStatusInfo(
+  item: PublicPassItem,
+  nowMs: number | null,
+  locale: Locale
+) {
+  const tr = (hy: string, ru: string, en: string) =>
+    pickLocale(locale, hy, ru, en);
   if (item.payment_status === "rejected" || item.rsvp_status === "declined") {
     return {
-      label: "Մերժված անցագիր",
+      label: tr("Մերժված անցագիր", "Пропуск отклонён", "Pass Rejected"),
       bg: "border border-[#EF4444]/35 bg-[#EF4444]/14",
       text: "text-[#FCA5A5]",
       icon: XCircle,
@@ -42,7 +52,7 @@ function getStatusInfo(item: PublicPassItem, nowMs: number | null) {
   }
   if (item.pass_status === "used") {
     return {
-      label: "Օգտագործված է",
+      label: tr("Օգտագործված է", "Уже использован", "Already Used"),
       bg: "border border-[#EF4444]/35 bg-[#EF4444]/14",
       text: "text-[#FCA5A5]",
       icon: AlertCircle,
@@ -51,7 +61,7 @@ function getStatusInfo(item: PublicPassItem, nowMs: number | null) {
   }
   if (item.pass_status === "active") {
     return {
-      label: "Ակտիվ անցագիր",
+      label: tr("Ակտիվ անցագիր", "Активный пропуск", "Active Pass"),
       bg: "border border-[#10B981]/35 bg-[#10B981]/14",
       text: "text-[#5EEAD4]",
       icon: CheckCircle2,
@@ -65,7 +75,11 @@ function getStatusInfo(item: PublicPassItem, nowMs: number | null) {
     new Date(item.locked_until).getTime() <= nowMs;
   if (isExpired) {
     return {
-      label: "Ամրագրման ժամանակը լրացել է",
+      label: tr(
+        "Ամրագրման ժամանակը լրացել է",
+        "Время брони истекло",
+        "Reservation Expired"
+      ),
       bg: "border border-[#EF4444]/35 bg-[#EF4444]/14",
       text: "text-[#FCA5A5]",
       icon: XCircle,
@@ -73,7 +87,7 @@ function getStatusInfo(item: PublicPassItem, nowMs: number | null) {
     };
   }
   return {
-    label: "Սպասում է հաստատման",
+    label: tr("Սպասում է հաստատման", "Ожидает подтверждения", "Pending Approval"),
     bg: "border border-[#DBA354]/40 bg-[#DBA354]/14",
     text: "text-[#F3D192]",
     icon: Clock,
@@ -110,6 +124,7 @@ export function PassCardClient({
   initialPass: PublicPassView;
   singleOnly?: boolean;
 }) {
+  const { locale, tr } = useLanguage();
   const [pass, setPass] = useState<PublicPassView>(initialPass);
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [savingCode, setSavingCode] = useState<string | null>(null);
@@ -195,7 +210,7 @@ export function PassCardClient({
     setSavingCode(item.pass_code);
 
     try {
-      const statusInfo = getStatusInfo(item, Date.now());
+      const statusInfo = getStatusInfo(item, Date.now(), locale);
       const width = 900;
       const height = 1420;
       const canvas = document.createElement("canvas");
@@ -227,7 +242,15 @@ export function PassCardClient({
       ctx.textAlign = "center";
       ctx.fillStyle = "#E8BA6B";
       ctx.font = "700 25px 'Noto Sans Armenian', Arial, sans-serif";
-      ctx.fillText("HEXORA PORTAL • ԱՆՀԱՏԱԿԱՆ ԱՆՑԱԳԻՐ", width / 2, 100);
+      ctx.fillText(
+        tr(
+          "HEXORA PORTAL • ԱՆՀԱՏԱԿԱՆ ԱՆՑԱԳԻՐ",
+          "HEXORA PORTAL • ИМЕННОЙ ПРОПУСК",
+          "HEXORA PORTAL • PERSONAL PASS"
+        ),
+        width / 2,
+        100
+      );
 
       ctx.fillStyle = statusInfo.canvasColor;
       ctx.font = "700 27px 'Noto Sans Armenian', Arial, sans-serif";
@@ -265,7 +288,7 @@ export function PassCardClient({
       ctx.fillStyle = "#98A0B3";
       ctx.font = "600 24px 'Noto Sans Armenian', Arial, sans-serif";
       ctx.fillText(
-        `Կոդ՝ #${item.order_code}   •   ${item.pass_code}`,
+        `${tr("Կոդ՝", "Код:", "Code:")} #${item.order_code}   •   ${item.pass_code}`,
         width / 2,
         infoY
       );
@@ -278,7 +301,7 @@ export function PassCardClient({
       infoY += 46;
       ctx.fillStyle = "#B8BECB";
       ctx.font = "600 26px 'Noto Sans Armenian', Arial, sans-serif";
-      const subtitleText = `1 հյուր (անհատական մուտք)${item.slot_label ? `  •  ${item.slot_label}` : ""}`;
+      const subtitleText = `${tr("1 հյուր (անհատական մուտք)", "1 гость (личный вход)", "1 guest (personal entry)")}${item.slot_label ? `  •  ${item.slot_label}` : ""}`;
       ctx.fillText(subtitleText, width / 2, infoY);
 
       infoY += 68;
@@ -290,7 +313,11 @@ export function PassCardClient({
       ctx.fillStyle = "#F3D192";
       ctx.font = "600 22px 'Noto Sans Armenian', Arial, sans-serif";
       ctx.fillText(
-        "Տեղը և սեղանը կհաղորդվեն մուտքի մոտ՝ սկանավորելիս",
+        tr(
+          "Տեղը և սեղանը կհաղորդվեն մուտքի մոտ՝ սկանավորելիս",
+          "Стол и место будут сообщены на входе при сканировании",
+          "Your table and seat will be shared at check-in"
+        ),
         width / 2,
         infoY - 2
       );
@@ -299,7 +326,7 @@ export function PassCardClient({
       ctx.fillStyle = "#FAF6EE";
       ctx.font = "700 32px 'Noto Sans Armenian', Arial, sans-serif";
       ctx.fillText(
-        `${formatArmenianDate(pass.event.event_date)} • ${formatArmenianTime(pass.event.event_date)}`,
+        `${formatArmenianDate(pass.event.event_date, locale)} • ${formatArmenianTime(pass.event.event_date)}`,
         width / 2,
         infoY
       );
@@ -320,7 +347,11 @@ export function PassCardClient({
       ctx.fillStyle = "#E6B768";
       ctx.font = "600 22px 'Noto Sans Armenian', Arial, sans-serif";
       ctx.fillText(
-        "Հաստատված է HEXORA-ի կողմից • Ստեղծված է Հայաստանում",
+        tr(
+          "Հաստատված է HEXORA-ի կողմից • Ստեղծված է Հայաստանում",
+          "Подтверждено HEXORA • Создано в Армении",
+          "Verified by HEXORA • Made in Armenia"
+        ),
         width / 2,
         height - 54
       );
@@ -343,7 +374,11 @@ export function PassCardClient({
 
   function buildShareText(item: PublicPassItem): string {
     const url = buildIndividualPassUrl(item);
-    return `Ձեր անհատական QR անցագիրը՝ «${pass.event.title}» (${item.guest_name})\n📅 ${formatArmenianDate(pass.event.event_date)}, ${formatArmenianTime(pass.event.event_date)}\n📍 ${pass.event.location_name}\n\nԲացեք մուտքի մոտ ցուցադրելու համար՝\n${url}`;
+    return tr(
+      `Ձեր անհատական QR անցագիրը՝ «${pass.event.title}» (${item.guest_name})\n📅 ${formatArmenianDate(pass.event.event_date, locale)}, ${formatArmenianTime(pass.event.event_date)}\n📍 ${pass.event.location_name}\n\nԲացեք մուտքի մոտ ցուցադրելու համար՝\n${url}`,
+      `Ваш именной QR-пропуск на «${pass.event.title}» (${item.guest_name})\n📅 ${formatArmenianDate(pass.event.event_date, locale)}, ${formatArmenianTime(pass.event.event_date)}\n📍 ${pass.event.location_name}\n\nОткройте, чтобы показать на входе:\n${url}`,
+      `Your personal QR pass for "${pass.event.title}" (${item.guest_name})\n📅 ${formatArmenianDate(pass.event.event_date, locale)}, ${formatArmenianTime(pass.event.event_date)}\n📍 ${pass.event.location_name}\n\nOpen to show at the entrance:\n${url}`
+    );
   }
 
   async function handleShareGuestPass(item: PublicPassItem) {
@@ -383,36 +418,55 @@ export function PassCardClient({
         }}
       />
       <div className="mx-auto max-w-lg space-y-6">
+        <div className="flex justify-end">
+          <LanguageSwitcher compact />
+        </div>
         {/* Հստակ, պարզ ուղեցույց՝ անցագիրը պահելու համար */}
         {hasMultiplePasses ? (
           <div className="obsidian-glass rounded-3xl p-5 text-center space-y-2.5 animate-fade-up">
             <span className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/40 bg-[#10B981]/14 px-4 py-1 text-[14.5px] font-bold text-[#6EE7B7]">
               <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
               <span>
-                Պատրաստ է • {visiblePasses.length} հյուրի անցագրերը
+                {tr(
+                  `Պատրաստ է • ${visiblePasses.length} հյուրի անցագրերը`,
+                  `Готово • Пропуска для ${visiblePasses.length} гостей`,
+                  `Ready • Passes for ${visiblePasses.length} guests`
+                )}
               </span>
             </span>
             <p className="text-[16.5px] leading-relaxed text-[#C5CBD8]">
-              Ամեն հյուր ունի իր QR անցագիրը։ Սեղմեք «Պահպանել» կամ ուղարկեք
-              Ձեր հետ եկողներին, որպեսզի մուտքի մոտ արագ ցույց տաք։
+              {tr(
+                "Ամեն հյուր ունի իր QR անցագիրը։ Սեղմեք «Պահպանել» կամ ուղարկեք Ձեր հետ եկողներին, որպեսզի մուտքի մոտ արագ ցույց տաք։",
+                "У каждого гостя свой QR-пропуск. Нажмите «Сохранить» или отправьте спутникам, чтобы быстро показать на входе.",
+                "Each guest has their own QR pass. Tap Save or send to your companions for quick check-in at the entrance."
+              )}
             </p>
           </div>
         ) : (
           <div className="obsidian-glass rounded-3xl px-5 py-4 text-center space-y-1.5 animate-fade-up">
             <span className="inline-flex items-center gap-2 rounded-full border border-[#10B981]/40 bg-[#10B981]/14 px-4 py-1 text-[14.5px] font-bold text-[#6EE7B7]">
               <CheckCircle2 className="h-4.5 w-4.5 text-[#34D399]" />
-              <span>Պատրաստ է • Ձեր QR անցագիրը</span>
+              <span>
+                {tr(
+                  "Պատրաստ է • Ձեր QR անցագիրը",
+                  "Готово • Ваш QR-пропуск",
+                  "Ready • Your QR Pass"
+                )}
+              </span>
             </span>
             <p className="text-[15.5px] text-[#C5CBD8]">
-              Սեղմեք «Պահպանել», որպեսզի մուտքի մոտ հեշտությամբ ցույց տաք
-              հեռախոսից։
+              {tr(
+                "Սեղմեք «Պահպանել», որպեսզի մուտքի մոտ հեշտությամբ ցույց տաք հեռախոսից։",
+                "Нажмите «Сохранить», чтобы легко показать пропуск с телефона на входе.",
+                "Tap Save so you can easily show it from your phone at the entrance."
+              )}
             </p>
           </div>
         )}
 
         {/* Յուրաքանչյուր հյուրի առանձին մուգ օբսիդիանային ապակե QR անցագրի քարտը */}
         {visiblePasses.map((item) => {
-          const statusInfo = getStatusInfo(item, nowMs);
+          const statusInfo = getStatusInfo(item, nowMs, locale);
           const StatusIcon = statusInfo.icon;
           const qrDataUrl = qrMap[item.pass_code] || "";
 
@@ -427,8 +481,12 @@ export function PassCardClient({
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <span className="rounded-full border border-[#DBA354]/35 bg-[#DBA354]/10 px-3.5 py-1 text-[14px] font-bold tracking-wide text-[#F1CD8B]">
                   {item.group_size > 1
-                    ? `Հյուր ${item.guest_index} / ${item.group_size}`
-                    : "Ձեր անցագիրը"}
+                    ? tr(
+                        `Հյուր ${item.guest_index} / ${item.group_size}`,
+                        `Гость ${item.guest_index} / ${item.group_size}`,
+                        `Guest ${item.guest_index} / ${item.group_size}`
+                      )
+                    : tr("Ձեր անցագիրը", "Ваш пропуск", "Your Pass")}
                 </span>
                 <span
                   className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[14.5px] font-bold ${statusInfo.bg} ${statusInfo.text}`}
@@ -450,7 +508,7 @@ export function PassCardClient({
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={qrDataUrl}
-                      alt={`QR անցագիր ${item.pass_code}`}
+                      alt={`QR ${item.pass_code}`}
                       className={`h-56 w-56 rounded-xl sm:h-64 sm:w-64 ${
                         item.pass_status === "used" ||
                         item.payment_status === "rejected"
@@ -460,7 +518,7 @@ export function PassCardClient({
                     />
                   ) : (
                     <div className="flex h-56 w-56 items-center justify-center text-[16px] text-[#6B7280]">
-                      Պատրաստվում է...
+                      {tr("Պատրաստվում է...", "Загрузка...", "Generating...")}
                     </div>
                   )}
                 </div>
@@ -469,7 +527,11 @@ export function PassCardClient({
                   #{item.order_code}
                 </p>
                 <p className="mt-1 text-[15px] font-medium text-[#B8BECB]">
-                  Ցույց տվեք այս QR կոդը մուտքի մոտ
+                  {tr(
+                    "Ցույց տվեք այս QR կոդը մուտքի մոտ",
+                    "Покажите этот QR-код на входе",
+                    "Show this QR code at the entrance"
+                  )}
                 </p>
               </div>
 
@@ -478,11 +540,18 @@ export function PassCardClient({
                 item.payment_status === "pending" && (
                   <div className="mt-5 rounded-2xl border border-[#DBA354]/40 bg-[#DBA354]/12 p-4 text-center">
                     <p className="text-[17px] font-bold text-[#F3D192]">
-                      Ձեր վճարումը ստուգվում է կազմակերպչի կողմից
+                      {tr(
+                        "Ձեր վճարումը ստուգվում է կազմակերպչի կողմից",
+                        "Ваш платёж проверяется организатором",
+                        "Your payment is being verified by the organizer"
+                      )}
                     </p>
                     <p className="mt-1 text-[15px] text-[#C5CBD8]">
-                      Հաստատվելուն պես անցագիրն ավտոմատ կդառնա կանաչ՝ «Ակտիվ
-                      անցագիր»։
+                      {tr(
+                        "Հաստատվելուն պես անցագիրն ավտոմատ կդառնա կանաչ՝ «Ակտիվ անցագիր»։",
+                        "После подтверждения пропуск автоматически станет зелёным — «Активный пропуск».",
+                        "Once approved, your pass will automatically turn green (Active Pass)."
+                      )}
                     </p>
                   </div>
                 )}
@@ -495,7 +564,7 @@ export function PassCardClient({
                 <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
                   <div className="min-w-0">
                     <p className="text-[14px] font-medium text-[#98A0B3]">
-                      Հյուր
+                      {tr("Հյուր", "Гость", "Guest")}
                     </p>
                     <p className="mt-0.5 text-[21px] font-bold text-[#FAF6EE] break-words">
                       {item.guest_name}
@@ -503,11 +572,11 @@ export function PassCardClient({
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-[14px] font-medium text-[#98A0B3]">
-                      Մուտք
+                      {tr("Մուտք", "Вход", "Entry")}
                     </p>
                     <p className="mt-0.5 flex items-center justify-end gap-1.5 text-[20px] font-extrabold text-[#FAF6EE]">
                       <Users className="h-5 w-5 text-[#DBA354]" />
-                      <span>1 հյուր</span>
+                      <span>{tr("1 հյուր", "1 гость", "1 guest")}</span>
                     </p>
                   </div>
                 </div>
@@ -515,8 +584,11 @@ export function PassCardClient({
                 {/* Մուտքի նստեցման մասին նուրբ տեղեկացում (սեղան/աթոռը չի ցուցադրվում հյուրի QR էջում) */}
                 <div className="rounded-2xl border border-[#DBA354]/28 bg-[#DBA354]/[0.07] px-4 py-3 text-center">
                   <p className="text-[14.5px] font-medium leading-relaxed text-[#E6D4B3]">
-                    Ձեր սեղանի և աթոռի համարը կհաղորդվի մուտքի մոտ՝ QR-ը
-                    սկանավորելիս
+                    {tr(
+                      "Ձեր սեղանի և աթոռի համարը կհաղորդվի մուտքի մոտ՝ QR-ը սկանավորելիս",
+                      "Номер вашего стола и места будет сообщён на входе при сканировании QR",
+                      "Your table and seat number will be shared at check-in when your QR is scanned"
+                    )}
                   </p>
                 </div>
 
@@ -525,9 +597,11 @@ export function PassCardClient({
                   <div className="flex items-start gap-2.5">
                     <Calendar className="mt-1 h-5 w-5 shrink-0 text-[#DBA354]" />
                     <div>
-                      <p className="text-[14px] text-[#98A0B3]">Օր և ժամ</p>
+                      <p className="text-[14px] text-[#98A0B3]">
+                        {tr("Օր և ժամ", "Дата и время", "Date & Time")}
+                      </p>
                       <p className="text-[17px] font-bold text-[#FAF6EE]">
-                        {formatArmenianDate(pass.event.event_date)}
+                        {formatArmenianDate(pass.event.event_date, locale)}
                       </p>
                       <p className="text-[24px] font-extrabold text-[#ECC074]">
                         {item.slot_label ||
@@ -539,7 +613,9 @@ export function PassCardClient({
                   <div className="flex items-start gap-2.5 border-t border-white/[0.08] pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
                     <MapPin className="mt-1 h-5 w-5 shrink-0 text-[#DBA354]" />
                     <div className="min-w-0">
-                      <p className="text-[14px] text-[#98A0B3]">Վայր</p>
+                      <p className="text-[14px] text-[#98A0B3]">
+                        {tr("Վայր", "Место", "Venue")}
+                      </p>
                       <p className="text-[17px] font-bold text-[#FAF6EE] break-words">
                         {pass.event.location_name}
                       </p>
@@ -559,8 +635,12 @@ export function PassCardClient({
                   <Download className="h-6 w-6 shrink-0" />
                   <span>
                     {savingCode === item.pass_code
-                      ? "Պահպանվում է..."
-                      : "Պահպանել հեռախոսում"}
+                      ? tr("Պահպանվում է...", "Сохранение...", "Saving...")
+                      : tr(
+                          "Պահպանել հեռախոսում",
+                          "Сохранить на телефон",
+                          "Save to Phone"
+                        )}
                   </span>
                 </button>
 
@@ -573,12 +653,16 @@ export function PassCardClient({
                     {sharedCode === item.pass_code ? (
                       <>
                         <Check className="h-5 w-5 text-[#34D399]" />
-                        <span>Հղումը պատճենված է</span>
+                        <span>
+                          {tr("Հղումը պատճենված է", "Ссылка скопирована", "Link copied")}
+                        </span>
                       </>
                     ) : (
                       <>
                         <Share2 className="h-5 w-5 text-[#E8BA6B]" />
-                        <span>Ուղարկել հյուրին</span>
+                        <span>
+                          {tr("Ուղարկել հյուրին", "Отправить гостю", "Share Pass")}
+                        </span>
                       </>
                     )}
                   </button>
@@ -590,7 +674,7 @@ export function PassCardClient({
                     className="inline-flex min-h-[54px] items-center justify-center gap-2 rounded-2xl border border-[#10B981]/45 bg-[#10B981]/18 px-4 text-[16px] font-bold text-[#6EE7B7] transition hover:border-[#10B981] hover:bg-[#10B981]/28"
                   >
                     <MessageCircle className="h-5 w-5" />
-                    <span>WhatsApp-ով</span>
+                    <span>{tr("WhatsApp-ով", "Через WhatsApp", "WhatsApp")}</span>
                   </a>
                 </div>
               </div>
@@ -600,7 +684,13 @@ export function PassCardClient({
                 <ArmenianOrnament color="#DBA354" />
                 <p className="inline-flex items-center justify-center gap-1.5 text-[14px] font-semibold text-[#E6B768]">
                   <ShieldCheck className="h-4 w-4 shrink-0 text-[#DBA354]" />
-                  <span>Հաստատված է HEXORA-ի կողմից • Ստեղծված է Հայաստանում</span>
+                  <span>
+                    {tr(
+                      "Հաստատված է HEXORA-ի կողմից • Ստեղծված է Հայաստանում",
+                      "Подтверждено HEXORA • Создано в Армении",
+                      "Verified by HEXORA • Made in Armenia"
+                    )}
+                  </span>
                 </p>
               </div>
             </article>
@@ -619,7 +709,7 @@ export function PassCardClient({
             className="btn-secondary-dark inline-flex items-center justify-center gap-2 px-5 text-[17px]"
           >
             <Navigation className="h-5 w-5 text-[#E8BA6B]" />
-            <span>Բացել քարտեզը</span>
+            <span>{tr("Բացել քարտեզը", "Открыть карту", "Open Map")}</span>
           </a>
 
           <a
@@ -629,7 +719,7 @@ export function PassCardClient({
             className="btn-secondary-dark inline-flex items-center justify-center gap-2 px-5 text-[17px]"
           >
             <MapPin className="h-5 w-5 text-[#B8BECB]" />
-            <span>Yandex քարտեզ</span>
+            <span>{tr("Yandex քարտեզ", "Яндекс Карты", "Yandex Maps")}</span>
           </a>
         </div>
 
@@ -639,7 +729,11 @@ export function PassCardClient({
               href={`/p/${pass.pass_code}`}
               className="text-[16px] font-medium text-[#ECC074] hover:underline"
             >
-              Տեսնել պատվերի բոլոր {pass.sibling_passes.length} անցագրերը
+              {tr(
+                `Տեսնել պատվերի բոլոր ${pass.sibling_passes.length} անցագրերը`,
+                `Показать все ${pass.sibling_passes.length} пропуска заказа`,
+                `View all ${pass.sibling_passes.length} passes in this booking`
+              )}
             </Link>
           </div>
         )}
@@ -651,7 +745,13 @@ export function PassCardClient({
             className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-[#DBA354]/35 bg-[#DBA354]/10 px-5 text-[15.5px] font-bold text-[#F3D192] transition hover:border-[#E8BA6B] hover:bg-[#DBA354]/18"
           >
             <Users className="h-4.5 w-4.5 text-[#E8BA6B]" />
-            <span>Իմ պրոֆիլը • բոլոր անցագրերը և խմբագրում</span>
+            <span>
+              {tr(
+                "Իմ պրոֆիլը • բոլոր անցագրերը և խմբագրում",
+                "Мой профиль • все пропуска и редактирование",
+                "My Profile • all passes & settings"
+              )}
+            </span>
           </Link>
         </div>
 
@@ -663,17 +763,30 @@ export function PassCardClient({
             <span>HEXORA PORTAL</span>
           </div>
           <h2 className="font-serif-armenian text-[22px] font-bold text-[#FAF6EE]">
-            Պլանավորո՞ւմ եք Ձեր միջոցառումը կամ տոնը
+            {tr(
+              "Պլանավորո՞ւմ եք Ձեր միջոցառումը կամ տոնը",
+              "Планируете свой праздник или мероприятие?",
+              "Planning your own event or celebration?"
+            )}
           </h2>
           <p className="text-[15.5px] leading-relaxed text-[#B8BECB]">
-            Ստեղծեք գեղեցիկ հրավիրատոմս կամ անվանական QR անցագրեր 2 րոպեում՝
-            առանց բարդ քայլերի։
+            {tr(
+              "Ստեղծեք գեղեցիկ հրավիրատոմս կամ անվանական QR անցագրեր 2 րոպեում՝ առանց բարդ քայլերի։",
+              "Создайте красивое цифровое приглашение или именные QR-пропуска за 2 минуты без лишних шагов.",
+              "Create a beautiful digital invitation or personal QR passes in 2 minutes effortlessly."
+            )}
           </p>
           <Link
             href="/profile?create=invitation"
             className="btn-brand inline-flex min-h-[54px] w-full items-center justify-center gap-2 px-6 text-[17px]"
           >
-            <span>Ստեղծիր քո միջոցառումը Hexora-ով</span>
+            <span>
+              {tr(
+                "Ստեղծիր քո միջոցառումը Hexora-ով",
+                "Создайте своё событие с Hexora",
+                "Create your event with Hexora"
+              )}
+            </span>
             <ArrowRight className="h-5 w-5 shrink-0" />
           </Link>
         </section>

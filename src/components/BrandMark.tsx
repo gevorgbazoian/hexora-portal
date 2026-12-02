@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useLanguage } from "@/components/LanguageProvider";
 
 export function BrandMark({
   href = "/",
@@ -9,6 +12,8 @@ export function BrandMark({
   showSubtitleOnMobile?: boolean;
   gradientId?: string;
 }) {
+  const { t } = useLanguage();
+
   return (
     <Link
       href={href}
@@ -58,7 +63,7 @@ export function BrandMark({
             showSubtitleOnMobile ? "block" : "hidden sm:block"
           } whitespace-nowrap text-[10.5px] font-medium text-[#98A0B3] sm:text-[12.5px]`}
         >
-          Թվային հրավեր և անցագիր
+          {t.brand.subtitle}
         </span>
       </span>
     </Link>

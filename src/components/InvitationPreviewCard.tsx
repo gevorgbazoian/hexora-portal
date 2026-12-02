@@ -4,8 +4,9 @@ import { Calendar, MapPin, ShieldAlert, Shirt, Sparkles, Ticket } from "lucide-r
 import { ArmenianOrnament } from "@/components/ArmenianOrnament";
 import { EventCategory, EventMode, EventThemePreset, ScheduleItem } from "@/types/portal";
 import { getEventTheme } from "@/lib/themes";
-import { getEventCategoryConfig } from "@/lib/event-categories";
+import { getLocalizedCategoryConfig } from "@/lib/i18n/categories-i18n";
 import { formatAmd, formatArmenianDate, formatArmenianTime } from "@/lib/format";
+import { useLanguage } from "@/components/LanguageProvider";
 
 export function InvitationPreviewCard({
   mode,
@@ -32,15 +33,16 @@ export function InvitationPreviewCard({
   priceAmd?: number;
   scheduleItems?: ScheduleItem[];
 }) {
+  const { locale, tr } = useLanguage();
   const theme = getEventTheme(themePreset);
-  const catConfig = getEventCategoryConfig(category, mode);
+  const catConfig = getLocalizedCategoryConfig(category, mode, locale);
 
   const previewTitle =
     title.trim() ||
-    catConfig.titlePlaceholder.replace(/^Օրինակ՝\s*/i, "");
+    catConfig.titlePlaceholder.replace(/^(Օրինակ՝|Например:|e\.g\.)\s*/i, "");
   const previewLocation =
     locationName.trim() ||
-    catConfig.locationPlaceholder.replace(/^Օրինակ՝\s*/i, "");
+    catConfig.locationPlaceholder.replace(/^(Օրինակ՝|Например:|e\.g\.)\s*/i, "");
 
   const normalizedEventDate =
     eventDate && !/[zZ]|[+-]\d{2}:\d{2}$/.test(eventDate)
@@ -61,7 +63,7 @@ export function InvitationPreviewCard({
       ? {
           glow: "radial-gradient(ellipse 85% 65% at 50% 0%, rgba(226, 178, 100, 0.24) 0%, transparent 72%)",
           frameStyle: "border-2 border-[#E2B264]/55",
-          tag: "Մինիմալ / Ջերմ",
+          tag: tr("Մինիմալ / Ջերմ", "Минимал / Тёплый", "Minimal / Warm"),
         }
       : themePreset === "evening_night"
       ? {
@@ -72,17 +74,21 @@ export function InvitationPreviewCard({
       : {
           glow: "radial-gradient(ellipse 85% 65% at 50% 0%, rgba(219, 163, 84, 0.22) 0%, transparent 72%)",
           frameStyle: "border-2 border-[#DBA354]/60",
-          tag: "Դասական / Էլեգանտ",
+          tag: tr("Դասական / Էլեգանտ", "Классика / Элегант", "Classic / Elegant"),
         };
 
   return (
     <div
-      aria-label="Ընտրված ոճի օրինակ"
+      aria-label={tr(
+        "Ընտրված ոճի օրինակ",
+        "Пример выбранного стиля",
+        "Selected style preview"
+      )}
       className="pointer-events-none select-none space-y-1.5"
     >
       <div className="flex items-center justify-between gap-2 px-1">
         <span className="text-[12px] font-bold uppercase tracking-wider text-[#E8BA6B]">
-          Ոճի օրինակ (նկար)
+          {tr("Ոճի օրինակ (նկար)", "Пример стиля", "Style Preview")}
         </span>
         <span className="rounded-full border border-[#DBA354]/45 bg-[#DBA354]/14 px-2.5 py-0.5 text-[11.5px] font-bold text-[#F3D192]">
           {themeVisualMeta.tag}
@@ -139,8 +145,8 @@ export function InvitationPreviewCard({
             <Calendar className={`h-3.5 w-3.5 shrink-0 ${theme.accentText}`} />
             <p className={`truncate text-[12px] font-semibold ${theme.headingText}`}>
               {validDate
-                ? `${formatArmenianDate(validDate)} • ${formatArmenianTime(validDate)}`
-                : "Ամսաթիվ և ժամ"}
+                ? `${formatArmenianDate(validDate, locale)} • ${formatArmenianTime(validDate)}`
+                : tr("Ամսաթիվ և ժամ", "Дата и время", "Date & Time")}
             </p>
           </div>
 
@@ -177,7 +183,7 @@ export function InvitationPreviewCard({
               <span
                 className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-extrabold ${theme.iconBox}`}
               >
-                {formatAmd(priceAmd || 0)}
+                {formatAmd(priceAmd || 0, locale)}
               </span>
             )}
           </div>

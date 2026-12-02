@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
 import {
   composeFullPhone,
   formatLocalDigitsForCountry,
@@ -25,6 +26,7 @@ export function PhoneInputWithCountry({
   inputClassName?: string;
   compact?: boolean;
 }) {
+  const { tr } = useLanguage();
   const initialParsed = parsePhoneToCountryAndLocal(value);
   const [country, setCountry] = useState<PhoneCountryCode>(
     initialParsed.country
@@ -81,11 +83,26 @@ export function PhoneInputWithCountry({
   const heightCls = compact ? "min-h-[50px]" : "min-h-[58px]";
   const textCls = compact ? "text-[16.5px]" : "text-[18.5px]";
 
+  const localizedCountryLabel =
+    country === "AM"
+      ? tr("Հայաստան", "Армения", "Armenia")
+      : country === "RU"
+      ? tr("Ռուսաստան", "Россия", "Russia")
+      : country === "US"
+      ? tr("ԱՄՆ / Կանադա", "США / Канада", "USA / Canada")
+      : country === "GE"
+      ? tr("Վրաստան", "Грузия", "Georgia")
+      : tr("Ֆրանսիա", "Франция", "France");
+
   return (
     <div className="space-y-1.5">
       <div className="flex gap-2">
         <select
-          aria-label="Երկրի հեռախոսային կոդ"
+          aria-label={tr(
+            "Երկրի հեռախոսային կոդ",
+            "Телефонный код страны",
+            "Country calling code"
+          )}
           value={country}
           onChange={(e) =>
             handleCountryChange(e.target.value as PhoneCountryCode)
@@ -117,7 +134,12 @@ export function PhoneInputWithCountry({
 
       {localDigits.length > 0 && remaining > 0 && (
         <p className="text-[13px] font-medium text-[#E8BA6B]">
-          {cfg.label} • Մնացել է լրացնել {remaining} թվանշան
+          {localizedCountryLabel} •{" "}
+          {tr(
+            `Մնացել է լրացնել ${remaining} թվանշան`,
+            `Осталось ввести цифр: ${remaining}`,
+            `${remaining} more digits needed`
+          )}
         </p>
       )}
     </div>
