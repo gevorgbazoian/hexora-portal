@@ -17,6 +17,7 @@ import {
   getLocalizedCategoriesForMode,
   getLocalizedCategoryConfig,
 } from "@/lib/i18n/categories-i18n";
+import { localizeEventContent } from "@/lib/i18n/event-content-i18n";
 import {
   formatAmd,
   formatArmenianDate,
@@ -79,9 +80,11 @@ export function PublicEventsShowcase({
       // Անձնական տոները (invitation) երբեք չեն ցուցադրվում հանրային ցուցափեղկում
       if (ev.mode === "invitation") return false;
 
-      // 1. Որոնում՝ անվանումով կամ վայրով
+      const localizedEv = localizeEventContent(ev, locale);
+
+      // 1. Որոնում՝ անվանումով կամ վայրով (հայերենով, ռուսերենով կամ անգլերենով)
       if (q) {
-        const hay = `${ev.title} ${ev.location_name} ${ev.description || ""}`.toLowerCase();
+        const hay = `${ev.title} ${ev.location_name} ${ev.description || ""} ${localizedEv.title} ${localizedEv.location_name} ${localizedEv.description || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -123,7 +126,7 @@ export function PublicEventsShowcase({
 
       return true;
     });
-  }, [events, searchQuery, categoryFilter, datePreset, exactDate, priceFilter, nowYerevanMs]);
+  }, [events, locale, searchQuery, categoryFilter, datePreset, exactDate, priceFilter, nowYerevanMs]);
 
   function resetFilters() {
     setSearchQuery("");
@@ -328,7 +331,8 @@ export function PublicEventsShowcase({
         </div>
       ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {filteredEvents.map((event) => {
+          {filteredEvents.map((rawEvent) => {
+            const event = localizeEventContent(rawEvent, locale);
             const isInvitation = event.mode === "invitation";
             const isSoldOut = event.remaining_count <= 0;
             const catCfg = getLocalizedCategoryConfig(

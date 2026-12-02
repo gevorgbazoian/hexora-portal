@@ -47,6 +47,7 @@ import {
 } from "@/lib/format";
 import { getEventTheme } from "@/lib/themes";
 import { getLocalizedCategoryConfig } from "@/lib/i18n/categories-i18n";
+import { localizeEventContent } from "@/lib/i18n/event-content-i18n";
 import {
   localizeSeatName,
   localizeTableName,
@@ -94,7 +95,11 @@ export function EventClientView({
 }) {
   const router = useRouter();
   const { locale, tr } = useLanguage();
-  const [event, setEvent] = useState<EventWithAvailability>(initialEvent);
+  const [rawEvent, setEvent] = useState<EventWithAvailability>(initialEvent);
+  const event = useMemo(
+    () => localizeEventContent(rawEvent, locale),
+    [rawEvent, locale]
+  );
 
   // Ընդհանուր դաշտեր
   const [rsvpStatus, setRsvpStatus] = useState<"attending" | "declined">(

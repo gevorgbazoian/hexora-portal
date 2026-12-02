@@ -55,6 +55,10 @@ import {
   localizeTableName,
   translateApiMessage,
 } from "@/lib/i18n/translate-message";
+import {
+  localizeEventLocation,
+  localizeEventTitle,
+} from "@/lib/i18n/event-content-i18n";
 import { sanitizePositiveIntInput } from "@/lib/event-categories";
 import {
   formatAmd,
@@ -1501,7 +1505,10 @@ export function AdminDashboardClient({
                     >
                       <div className="min-w-0">
                         <p className="font-bold text-white break-words">
-                          {p.event_title}
+                          {localizeEventTitle(
+                            { slug: p.event_slug, title: p.event_title },
+                            locale
+                          )}
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-400">
                           <span className="font-bold text-[#E8BA6B]">
@@ -2310,7 +2317,7 @@ export function AdminDashboardClient({
                     </div>
 
                     <h3 className="font-serif-armenian text-[22px] font-bold text-white">
-                      {ev.title}
+                      {localizeEventTitle(ev, locale)}
                     </h3>
 
                     <div className="space-y-1.5 text-[16px] text-slate-300">
@@ -2323,7 +2330,9 @@ export function AdminDashboardClient({
                       </p>
                       <p className="flex items-center gap-2">
                         <MapPin className="h-4 w-4 text-[#E89B54]" />
-                        <span className="line-clamp-1">{ev.location_name}</span>
+                        <span className="line-clamp-1">
+                          {localizeEventLocation(ev, locale)}
+                        </span>
                       </p>
                     </div>
 
@@ -2525,7 +2534,13 @@ export function AdminDashboardClient({
                           </div>
 
                           <p className="text-[15px] text-slate-300">
-                            {booking.event_title}
+                            {localizeEventTitle(
+                              {
+                                slug: booking.event_slug,
+                                title: booking.event_title,
+                              },
+                              locale
+                            )}
                             {booking.slot_label ? ` • ${booking.slot_label}` : ""}
                           </p>
 

@@ -87,6 +87,10 @@ import {
   localizeTableName,
   translateApiMessage,
 } from "@/lib/i18n/translate-message";
+import {
+  localizeEventLocation,
+  localizeEventTitle,
+} from "@/lib/i18n/event-content-i18n";
 import { validateOrganizerContactInput } from "@/lib/contact-validation";
 
 type WorkspaceTab = "overview" | "guests_tables" | "scanner";
@@ -2179,7 +2183,10 @@ export function OrganizerWorkspaceClient({
                 >
                   <div className="min-w-0">
                     <p className="truncate text-[15.5px] font-bold text-[#FAF6EE]">
-                      {p.event_title}
+                      {localizeEventTitle(
+                        { slug: p.event_slug, title: p.event_title },
+                        locale
+                      )}
                     </p>
                     <p className="text-[13px] text-slate-400">
                       #{p.order_code} • {p.guest_name}
@@ -2845,7 +2852,10 @@ export function OrganizerWorkspaceClient({
                           </div>
 
                           <h3 className="font-serif-armenian text-[20px] font-bold text-white break-words">
-                            {p.event_title}
+                            {localizeEventTitle(
+                              { slug: p.event_slug, title: p.event_title },
+                              locale
+                            )}
                           </h3>
 
                           <div className="space-y-1 text-[14.5px] text-slate-300">
@@ -2868,7 +2878,14 @@ export function OrganizerWorkspaceClient({
                               <p className="flex items-center gap-2">
                                 <MapPin className="h-4 w-4 text-[#E8BA6B]" />
                                 <span className="line-clamp-1">
-                                  {p.event_location}
+                                  {localizeEventLocation(
+                                    {
+                                      slug: p.event_slug,
+                                      title: p.event_title,
+                                      location_name: p.event_location,
+                                    },
+                                    locale
+                                  )}
                                 </span>
                               </p>
                             )}
@@ -3186,7 +3203,7 @@ export function OrganizerWorkspaceClient({
               )}
               <h2 className="font-serif-armenian mt-1 text-[24px] font-bold text-[#FAF6EE] sm:text-[32px]">
                 {activeEvent
-                  ? activeEvent.title
+                  ? localizeEventTitle(activeEvent, locale)
                   : tr(
                       "Ստեղծեք Ձեր առաջին հրավերը",
                       "Создайте ваше первое приглашение",
@@ -3198,7 +3215,7 @@ export function OrganizerWorkspaceClient({
                   <span>
                     {formatArmenianDate(activeEvent.event_date, locale)} •{" "}
                     {formatArmenianTime(activeEvent.event_date)} •{" "}
-                    {activeEvent.location_name}
+                    {localizeEventLocation(activeEvent, locale)}
                   </span>
                   {activeEvent.mode === "ticket_slot" ? (
                     <button
@@ -6077,12 +6094,12 @@ export function OrganizerWorkspaceClient({
                       </div>
 
                       <h3 className="font-serif-armenian text-[22px] font-bold text-white">
-                        {ev.title}
+                        {localizeEventTitle(ev, locale)}
                       </h3>
 
                       <p className="flex items-center gap-2 text-[15px] text-slate-300">
                         <MapPin className="h-4 w-4 text-[#E89B54]" />
-                        {ev.location_name}
+                        {localizeEventLocation(ev, locale)}
                       </p>
 
                       <p className="text-[15px] text-slate-300">

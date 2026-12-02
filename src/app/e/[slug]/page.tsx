@@ -4,6 +4,7 @@ import { getEventBySlug } from "@/lib/db/repository";
 import { formatArmenianDate, formatArmenianTime } from "@/lib/format";
 import { getServerLocale } from "@/lib/i18n/server";
 import { pickLocale } from "@/lib/i18n/dictionaries";
+import { localizeEventContent } from "@/lib/i18n/event-content-i18n";
 import { EventClientView } from "@/components/EventClientView";
 
 export const dynamic = "force-dynamic";
@@ -20,9 +21,9 @@ export async function generateMetadata({
     searchParams,
     getServerLocale(),
   ]);
-  const event = await getEventBySlug(slug);
+  const rawEvent = await getEventBySlug(slug);
 
-  if (!event) {
+  if (!rawEvent) {
     return {
       title: pickLocale(
         locale,
@@ -32,6 +33,8 @@ export async function generateMetadata({
       ),
     };
   }
+
+  const event = localizeEventContent(rawEvent, locale);
 
   const dateText = `${formatArmenianDate(event.event_date, locale)}, ${formatArmenianTime(event.event_date)}`;
   const guestGreeting =

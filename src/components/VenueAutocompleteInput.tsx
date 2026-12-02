@@ -5,6 +5,7 @@ import { MapPin, Search, X } from "lucide-react";
 import { filterLocalVenues } from "@/lib/armenia-venues";
 import { useLanguage } from "@/components/LanguageProvider";
 import { Locale } from "@/lib/i18n/types";
+import { localizeVenueLabel } from "@/lib/i18n/event-content-i18n";
 
 const VENUE_CATEGORY_I18N: Record<string, { ru: string; en: string }> = {
   "Հանդիսությունների սրահ": { ru: "Банкетный зал", en: "Banquet Hall" },
@@ -71,7 +72,7 @@ export function VenueAutocompleteInput({
   const [loading, setLoading] = useState(false);
   const [options, setOptions] = useState<PlaceOption[]>(() =>
     filterLocalVenues("").map((v) => ({
-      label: v.fullLabel,
+      label: localizeVenueLabel(v.fullLabel, locale),
       sublabel: localizeVenueSublabel(v.category, v.city, locale),
       mapUrl: v.mapUrl,
       source: "curated",
@@ -95,7 +96,7 @@ export function VenueAutocompleteInput({
   // Ակնթարթային տեղական ֆիլտր + debounced կենդանի հասցեների որոնում
   useEffect(() => {
     const localImmediate: PlaceOption[] = filterLocalVenues(value).map((v) => ({
-      label: v.fullLabel,
+      label: localizeVenueLabel(v.fullLabel, locale),
       sublabel: localizeVenueSublabel(v.category, v.city, locale),
       mapUrl: v.mapUrl,
       source: "curated",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import {
@@ -33,6 +33,7 @@ import {
 } from "@/lib/format";
 import { Locale } from "@/lib/i18n/types";
 import { pickLocale } from "@/lib/i18n/dictionaries";
+import { localizeEventContent } from "@/lib/i18n/event-content-i18n";
 
 function getStatusInfo(
   item: PublicPassItem,
@@ -125,7 +126,11 @@ export function PassCardClient({
   singleOnly?: boolean;
 }) {
   const { locale, tr } = useLanguage();
-  const [pass, setPass] = useState<PublicPassView>(initialPass);
+  const [rawPass, setPass] = useState<PublicPassView>(initialPass);
+  const pass = useMemo(
+    () => ({ ...rawPass, event: localizeEventContent(rawPass.event, locale) }),
+    [rawPass, locale]
+  );
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [savingCode, setSavingCode] = useState<string | null>(null);
   const [sharedCode, setSharedCode] = useState<string | null>(null);
